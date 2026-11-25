@@ -1,7 +1,7 @@
 ---
 name: cs
 description: claude-sync. Share one folder's sessions and memory between the cc and cc-enterprise profiles so either can resume the other's chats. Only run when the user invokes /cs.
-argument-hint: enable [--all] | disable | status | browser | resume <id> | scan | redact | tidy | mirror | spend | settings | onboard | profile
+argument-hint: enable [--all] | disable | status | browser | resume <id> | scan | redact | tidy | mirror | spend | settings | onboard | profile | hooks
 disable-model-invocation: true
 ---
 
@@ -27,6 +27,7 @@ Some subcommands don't take a folder:
 - `/cs settings`: start `python3 ~/.claude/skills/cs/cs.py settings` **in the background** (it's a local server that runs until the user presses Done, or 30 idle minutes) and give the user the URL it prints. It edits both profiles' `settings.json`, validating JSON and backing up the previous file to `~/.claude-sync-backups/`.
 
 - `/cs onboard`: set up a new profile (Claude.ai login, Anthropic API key, or another Bedrock account). The wizard is interactive, so tell the user to run it in their own terminal: `python3 ~/.claude/skills/cs/cs.py onboard`. If they'd rather do it here, ask the same questions with the question tool, then run `cs.py profile add <name> --auth subscription|api-key|bedrock [--region R] [--aws-profile P | --keychain SERVICE]`. **Never ask for an API key or token in chat.** It goes into Keychain through the hidden prompt of `security add-generic-password -U -s <service> -a "$USER" -w`, which the user runs in a terminal.
+- `/cs hooks [install|remove|status]`: the SessionEnd hook in every profile redacts key-shaped credentials from each session as it ends. New profiles inherit it from cc's settings.
 - `/cs profile [list|check|remove <name>]`: list profiles, check that each one can launch (files, launcher, Keychain item, AWS login), or unregister one. Removing a profile leaves its files in place.
 
 Show the user the script's output. Then:

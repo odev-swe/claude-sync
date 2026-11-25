@@ -5,6 +5,7 @@ usage: cs.py enable [folder | --all] | disable [folder] | status | browser | bad
        cs.py resume <session-id-prefix> [cc|enterprise] | scan [--all] | spend | settings
        cs.py tidy | mirror | redact   (dry run; add --apply to do it)
        cs.py onboard   (guided set-up for a new profile; run it in a terminal)
+       cs.py hooks install|remove|status   (auto-redact each session when it ends)
        cs.py profile list | check [name] | add <name> --auth subscription|api-key|bedrock [...] | remove <name>
 
 The owner profile (~/.claude) keeps the real project bucket; every other profile
@@ -933,43 +934,50 @@ def redact_targets():
             yield from sorted(p for p in (d / "paste-cache").rglob("*") if p.is_file())
 
 
+def redact_file(path, apply):
+    """Replace key-shaped credentials in one file. Returns ({kind: count}, lines left as-is).
+    Rewrites atomically, and only when apply is set and something matched."""
+    text = path.read_text(errors="surrogateescape")
+    if not CREDENTIAL.search(text):
+        return {}, 0
+    strong = [(n, rx) for n, rx in KIND_RE if n not in NOISY]
+    counts, out, broken = {}, [], 0
+    for line in text.split("\n"):
+        new = line
+        for name, rx in strong:
+            new, n = rx.subn("[redacted]", new)
+            if n:
+                counts[name] = counts.get(name, 0) + n
+        if new != line and path.suffix == ".jsonl" and line.strip():
+            try:
+                json.loads(new)
+            except ValueError:
+                new, broken = line, broken + 1  # keep the line rather than corrupt the transcript
+        out.append(new)
+    if counts and apply:
+        tmp = path.with_name(f".{path.name}.cs-redact")
+        tmp.write_text("\n".join(out), errors="surrogateescape")
+        os.chmod(tmp, path.stat().st_mode & 0o777)
+        os.replace(tmp, path)
+    return counts, broken
+
+
 def redact(apply=False):
     """Replace key-shaped credentials with [redacted] in transcripts, prompt history and paste cache.
     No backup on purpose: a backup would keep the secret on disk. Dry run unless apply."""
-    strong = [(n, rx) for n, rx in KIND_RE if n not in NOISY]
     recent = time.time() - 120
     total, files_hit, skipped = 0, 0, []
     for path in redact_targets():
         if path.stat().st_mtime > recent:
             skipped.append(path)  # possibly being written right now
             continue
-        text = path.read_text(errors="surrogateescape")
-        if not CREDENTIAL.search(text):
-            continue
-        counts, out, broken = {}, [], 0
-        for line in text.split("\n"):
-            new = line
-            for name, rx in strong:
-                new, n = rx.subn("[redacted]", new)
-                if n:
-                    counts[name] = counts.get(name, 0) + n
-            if new != line and path.suffix == ".jsonl" and line.strip():
-                try:
-                    json.loads(new)
-                except ValueError:
-                    new, broken = line, broken + 1  # keep the line rather than corrupt the transcript
-            out.append(new)
+        counts, broken = redact_file(path, apply)
         if not counts:
             continue
         files_hit += 1
         total += sum(counts.values())
         what = ", ".join(f"{n} ×{c}" for n, c in sorted(counts.items()))
         print(f"{'redacted' if apply else 'would redact'}  {short(str(path))}  {what}" + (f"  ({broken} line(s) left as-is)" if broken else ""))
-        if apply:
-            tmp = path.with_name(f".{path.name}.cs-redact")
-            tmp.write_text("\n".join(out), errors="surrogateescape")
-            os.chmod(tmp, path.stat().st_mode & 0o777)
-            os.replace(tmp, path)
     for p in skipped:
         if CREDENTIAL.search(p.read_text(errors="ignore")):
             print(f"skipped       {short(str(p))}  (in use; run again later)")
@@ -977,6 +985,69 @@ def redact(apply=False):
     print(f"\n{verb} {total} value(s) in {files_hit} file(s). Password/token assignments are left alone (mostly config examples).")
     if not apply and files_hit:
         print("This cannot be undone and keeps no backup. Run `redact --apply` to do it. Rotating the keys is still the real fix.")
+    return 0
+
+
+HOOK_CMD = "python3 ~/.claude/skills/cs/cs.py redact-hook"
+
+
+def redact_hook():
+    """SessionEnd hook: redact the session that just ended (+ its subagents) and this profile's prompt
+    history. Reads the hook's JSON on stdin. Never fails the hook."""
+    try:
+        data = json.load(sys.stdin)
+        t = Path(data.get("transcript_path") or "").expanduser().resolve()
+    except (ValueError, OSError, AttributeError):
+        return 0
+    roots = [(d / "projects").resolve() for _, d in profiles()]
+    if not t.is_file() or not any(t.is_relative_to(r) for r in roots):
+        return 0  # only ever touch transcripts that live in a profile's projects folder
+    cfg = Path(os.environ.get("CLAUDE_CONFIG_DIR", OWNER)).expanduser()
+    paths = [t, *sorted(t.with_suffix("").glob("subagents/*.jsonl")), cfg / "history.jsonl"]
+    n = 0
+    for p in paths:
+        try:
+            if p.is_file():
+                n += sum(redact_file(p, True)[0].values())
+        except OSError:
+            pass
+    if n:
+        print(f"claude-sync: redacted {n} credential-shaped value(s) from this session", file=sys.stderr)
+    return 0
+
+
+def hooks_cmd(args):
+    """install | remove | status the SessionEnd auto-redact hook in every profile's settings.json."""
+    sub = args[0] if args else "status"
+    if sub not in ("install", "remove", "status"):
+        print("usage: cs.py hooks install|remove|status", file=sys.stderr)
+        return 1
+    for n, d in profiles():
+        f = d / "settings.json"
+        s = load(f) if f.is_file() else {}
+        ends = s.get("hooks", {}).get("SessionEnd", [])
+        has = any(h.get("command") == HOOK_CMD for e in ends for h in e.get("hooks", []))
+        change = (sub == "install" and not has) or (sub == "remove" and has)
+        if change:
+            if sub == "install":
+                s.setdefault("hooks", {}).setdefault("SessionEnd", []).append(
+                    {"hooks": [{"type": "command", "command": HOOK_CMD, "timeout": 60}]})
+            else:
+                kept = [e for e in ends if not any(h.get("command") == HOOK_CMD for h in e.get("hooks", []))]
+                if kept:
+                    s["hooks"]["SessionEnd"] = kept
+                else:
+                    s["hooks"].pop("SessionEnd")
+                    if not s["hooks"]:
+                        s.pop("hooks")
+            if f.is_file():
+                BACKUPS.mkdir(exist_ok=True)
+                shutil.copy2(f, BACKUPS / f"settings-{n}-{time.strftime('%Y%m%d-%H%M%S')}.json")
+            tmp = f.with_name(f".{f.name}.cs-tmp")
+            tmp.write_text(json.dumps(s, indent=2) + "\n")
+            os.replace(tmp, f)
+        on = has if not change else sub == "install"
+        print(f"{label(n):<12} auto-redact {'on' if on else 'off'}" + ("  (changed)" if change else ""))
     return 0
 
 
@@ -1437,6 +1508,10 @@ def main(argv):
         return profile_cmd(argv[2:])
     if cmd == "onboard":
         return onboard()
+    if cmd == "redact-hook":
+        return redact_hook()
+    if cmd == "hooks":
+        return hooks_cmd(argv[2:])
     if cmd == "scan":
         return scan(everything=arg == "--all")
     if cmd in ("tidy", "mirror", "redact"):

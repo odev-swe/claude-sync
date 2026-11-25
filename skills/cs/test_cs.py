@@ -144,6 +144,23 @@ with tempfile.TemporaryDirectory() as h:
     assert fake not in line and json.loads(line)["message"] == "key [redacted] end"
     assert fake in busy.read_text()
 
+    # ---- auto-redact hook: only the ended session's transcript inside a profile; install is idempotent
+    ended = o / "endd1111.jsonl"
+    ended.write_text(json.dumps({"message": f"key {fake}"}) + "\n")
+    outside = home / "notes.jsonl"
+    outside.write_text(json.dumps({"message": f"key {fake}"}) + "\n")
+    hook = lambda path: subprocess.run([sys.executable, CS, "redact-hook"], input=json.dumps({"transcript_path": str(path)}),
+                                       text=True, capture_output=True, env={**os.environ, "HOME": str(home)})
+    assert hook(ended).returncode == 0 and fake not in ended.read_text() and "[redacted]" in ended.read_text()
+    assert hook(outside).returncode == 0 and fake in outside.read_text()
+    assert subprocess.run([sys.executable, CS, "redact-hook"], input="not json", text=True, env={**os.environ, "HOME": str(home)}).returncode == 0
+    assert "auto-redact on  (changed)" in run(home, "hooks", "install").stdout
+    assert "(changed)" not in run(home, "hooks", "install").stdout
+    hooks = json.loads((home / ".claude/settings.json").read_text())["hooks"]["SessionEnd"]
+    assert sum(h["command"] == cs.HOOK_CMD for e in hooks for h in e["hooks"]) == 1
+    run(home, "hooks", "remove")
+    assert "SessionEnd" not in json.loads((home / ".claude/settings.json").read_text()).get("hooks", {})
+
     # ---- settings editor: secret URL, Host/Origin/token checks, validation, backup, atomic save, Done stops it
     import urllib.request, urllib.error
     (home / ".claude/settings.json").write_text('{"model": "opus"}\n')

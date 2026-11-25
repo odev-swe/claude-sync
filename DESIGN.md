@@ -128,12 +128,12 @@ components:
     typography: "{typography.mono}"
     rounded: "{rounded.tag}"
     padding: "2px 6px"
-  profile-tag-cc:
+  profile-tag-owner:
     textColor: "{colors.rail}"
     typography: "{typography.label}"
     rounded: "{rounded.tag}"
     padding: "5px 7px"
-  profile-tag-enterprise:
+  profile-tag-other:
     backgroundColor: "{colors.rail}"
     textColor: "#EAD7B3"
     typography: "{typography.label}"
@@ -159,7 +159,7 @@ components:
     backgroundColor: "{colors.baize}"
     textColor: "{colors.slip}"
     height: "40px"
-    width: "84px"
+    width: "84px (2 profiles), 60px (3-4), 52px (5+)"
   cubby-lit:
     backgroundColor: "{colors.baize-hi}"
   room-plate-linked:
@@ -177,7 +177,7 @@ components:
 
 **Creative North Star: "The Front Desk Key Rack"**
 
-The page is a hotel front desk. Every folder is a numbered room; each room has one cubby per profile (cc, enterprise), and a linked room's two cubbies merge into one under a brass bridge. A mahogany rail with a brass rule crowns the page, the session ledger sits on a cool porcelain ground, and the key rack (mahogany board, baize-green cubbies, cream slips) is the signature object. The ledger is an index into the rack: hovering or focusing a session lights the cubby it lives in, and clicking a cubby scopes the ledger to that room.
+The page is a hotel front desk. Every folder is a numbered room; each room has one cubby per profile, and a linked room's cubbies merge into one under a brass bridge. A mahogany rail with a brass rule crowns the page, the session ledger sits on a cool porcelain ground, and the key rack (mahogany board, baize-green cubbies, cream slips) is the signature object. The ledger is an index into the rack: hovering or focusing a session lights the cubby it lives in, and clicking a cubby scopes the ledger to that room.
 
 Density is high and calm: one sans family on a four-step scale, tabular figures everywhere, mono only where text will be pasted into a terminal. Material is flat except where the rack is physical: inset cubby shadows, slips with a hairline drop, brass plates with an inner highlight. The user rejected a terminal costume, and the thesis rejects the default dev-tool dashboard: no sidebar of cards, no stat tiles, no purple accent.
 
@@ -196,7 +196,7 @@ A warm hotel-lobby palette: mahogany and brass on a cool porcelain ground, with 
 
 ### Primary
 - **Concierge Brass** (brass): linked room plates, the scoped room plate, the brand plate, the linked bridge, the rail's bottom rule and the focus ring. Its highlight (brass-hi) is the inner edge on plates, the column headers on the rack and the lit-cubby ring; its shadow (brass-lo) outlines room numbers, command buttons and the cc tag.
-- **Mahogany Rail** (rail, rail-deep): the header rail, the rack board, the pressed segment, the enterprise tag. Its ink (rail-ink, rail-muted) carries text on mahogany.
+- **Mahogany Rail** (rail, rail-deep): the header rail, the rack board, the pressed segment, the non-owner profile tags. Its ink (rail-ink, rail-muted) carries text on mahogany.
 
 ### Secondary
 - **Billiard Baize** (baize, baize-hi): cubby interiors; baize-hi is a lit cubby, the linked tag and the Copied state. Green ink (green-ink) marks same/enabled values in the comparison tables.
@@ -246,7 +246,7 @@ A warm hotel-lobby palette: mahogany and brass on a cool porcelain ground, with 
 
 A 1520px max container with 32px side gutters (16px below 640px) under a sticky 72px rail (64px below 640px). The desk is a two-column grid, sessions `minmax(0,62fr)` and rack `minmax(340px,38fr)`, 32px gap. The rack sticks at 99px (rail plus rule plus air) and its list scrolls inside with a fade mask at the bottom that clears at the end. Lower sections (Memory, Profiles) start 56px below with a hairline rule and 28px top padding; memory cards flow on an auto-fill grid of min 560px, profile panels on three columns (one below 1100px).
 
-Session rows are a fixed grid: 64px right-aligned time, 92px tag, then the body. Rack rows are `1fr 84px 84px` (64px cubbies below 640px). Spacing rhythm: 4, 8, 12, 16 for intra-component, 28 and 32 for gutters, 56 between sections.
+Session rows are a fixed grid: 64px right-aligned time, 92px tag, then the body. Rack rows are `1fr repeat(N, cubby-width)` for N profiles (cubby width from the token; 52px below 640px). Spacing rhythm: 4, 8, 12, 16 for intra-component, 28 and 32 for gutters, 56 between sections.
 
 Breakpoints:
 - **Above 900px:** two columns.
@@ -282,10 +282,10 @@ Small, tight corners that step with object size: 2px room-number plates, 3px tag
 - **Empty-state reset:** mahogany fill, rail-ink text, 4px radius.
 
 ### Segmented Control
-- **Style:** All / cc / enterprise in a 1px-lined 5px pill on the panel. Pressed segment is mahogany with rail-ink text (`aria-pressed`); unpressed hover is selection linen.
+- **Style:** All plus one segment per profile (short label: `cc-` dropped) in a 1px-lined 5px pill on the panel. Pressed segment is mahogany with rail-ink text (`aria-pressed`); unpressed hover is selection linen.
 
 ### Chips
-- **Profile tags:** condensed caps. cc is an outlined tag (brass-lo ring), enterprise is a mahogany fill, linked is baize-hi fill. The owning profile appears wherever a session does.
+- **Profile tags:** condensed caps. The owner profile is an outlined tag (brass-lo ring), every other profile a mahogany fill with its short label, linked is baize-hi fill. The owning profile appears wherever a session does.
 - **Scope chip:** selection linen with a brass-lo border, the room name and a clear button.
 - **Command chip:** code paper, mono 12px, selectable as a unit, fixed shared width.
 - **Value pills (profiles):** enabled is green ink on a baize tint; installed/present is an outlined pill; absent is muted.
@@ -298,15 +298,15 @@ Small, tight corners that step with object size: 2px room-number plates, 3px tag
 - **Rail nav:** Sessions / Memory / Profiles in rail-ink, 14px; hover draws a 1px brass underline. Hidden below 900px.
 
 ### Session Row
-Time right-aligned in tabular figures, profile tag, then the room number (outlined condensed plate), the folder path (parent muted, base bold), the first prompt clamped to two lines, and one command line per profile. Hover and focus-within paint selection linen (0.18s) and light the matching cubby.
+Time right-aligned in tabular figures, profile tag, then the room number (outlined condensed plate), the folder path (parent muted, base bold), the first prompt clamped to two lines, and one command line: the chip shows `<profile> --resume <id>`, then a fixed 112px profile picker slot (a select on linked rows, an invisible placeholder elsewhere, so every Copy button stays in one column), then Copy. Hover and focus-within paint selection linen (0.18s) and light the matching cubby.
 
 ### Key Rack (signature)
-A mahogany board with brass-hi condensed column headers (Folder / cc / enterprise). Each room is a button: an outlined room number and its mixed-case name, then two 40px baize cubbies holding up to three stacked cream slips and a count. An empty cubby is dark mahogany with an en dash. Linked rooms span both columns as one cubby, split by a mahogany partition and crossed by a brass "linked" bridge; the room plate fills brass. Split cubbies carry the amber notch. Search or profile filters dim non-matching rooms to 32% opacity. A legend explains the bridge and the notch, and a note points to `/cs enable`.
+A mahogany board with brass-hi condensed column headers (Folder, then one short label per profile). Each room is a button: an outlined room number and its mixed-case name, then one 40px baize cubby per profile holding up to three stacked cream slips and a count. An empty cubby is dark mahogany with an en dash. Linked rooms span every profile column as one cubby, divided by a mahogany partition between each profile and crossed by a brass "linked" bridge; the room plate fills brass. Split cubbies carry the amber notch. Search or profile filters dim non-matching rooms to 32% opacity. A legend explains the bridge and the notch, and a note points to `/cs enable`.
 
 **The Lit Cubby Rule.** The one authored motion: when a session is hovered or focused, its cubby turns baize-hi with a 2px brass-hi ring and the slips lift 3, 5 and 7px in sequence (0.26s, ease-out `cubic-bezier(.16,1,.3,1)`). Everything else is 0.18s state feedback (0.22s for room dimming), and `prefers-reduced-motion` disables all transitions.
 
 ### Memory and Profile Panels
-White 6px panels with a 14px 600 title bar. Memory groups are disclosures, open when a file differs, with an amber "merge before linking" warning. Tables use condensed caps headers, 7px 14px cells and hairline rows; differing rows get a 9% amber tint and a corner notch. Settings are a side-by-side JSON disclosure in mono.
+White 6px panels with a 14px 600 title bar. Memory groups are disclosures, open when a file differs, with an amber "merge before linking" warning. Tables use condensed caps headers, 7px 14px cells and hairline rows; differing rows get a 9% amber tint and a corner notch. Settings are a JSON disclosure in mono, one column per profile. With more than two profiles the three comparison tables stack full width.
 
 ## Do's and Don'ts
 
