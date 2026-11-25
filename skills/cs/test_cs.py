@@ -1,0 +1,239 @@
+"""Self-check for cs.py against a throwaway HOME. Run: python3 test_cs.py"""
+import json, os, re, subprocess, sys, tempfile
+from pathlib import Path
+
+CS = Path(__file__).with_name("cs.py")
+
+
+def run(home, *args, env=None):
+    e = {**os.environ, "HOME": str(home), **(env or {})}
+    return subprocess.run([sys.executable, CS, *args], env=e, capture_output=True, text=True)
+
+
+with tempfile.TemporaryDirectory() as h:
+    home = Path(h).resolve()
+    folder = home / "work" / "repo.x"
+    folder.mkdir(parents=True)
+    k = re.sub(r"[^a-zA-Z0-9]", "-", str(folder))
+    o, e = home / ".claude/projects" / k, home / ".claude-enterprise/projects" / k
+    for b, sid in ((o, "a"), (e, "b")):
+        (b / "memory").mkdir(parents=True)
+        (b / f"{sid}.jsonl").write_text(f'{{"cwd":"{folder}"}}\n')
+        (b / "memory" / "MEMORY.md").write_text(f"- from {sid}\n")
+    (e / "b" / "subagents").mkdir(parents=True)
+    # session copied across, then continued on the enterprise side: longer copy must win
+    (o / "c.jsonl").write_text("1\n")
+    (e / "c.jsonl").write_text("1\n2\n")
+
+    # split folder shows in badge and status
+    assert "split (2 sessions in enterprise)" in run(home, "badge", folder).stdout
+    assert "✂  split" in run(home, "status").stdout
+
+    # differing memory blocks enable, nothing moved
+    r = run(home, "enable", folder)
+    assert r.returncode == 2 and "CONFLICTS" in r.stdout and "c.jsonl" not in r.stdout, r
+    assert not e.is_symlink() and (e / "b.jsonl").exists()
+
+    # once identical, enable merges both sides into the owner and links
+    (e / "memory" / "MEMORY.md").write_text("- from a\n")
+    r = run(home, "enable", folder)
+    assert r.returncode == 0, r
+    assert e.is_symlink() and e.resolve() == o.resolve()
+    assert {p.name for p in o.iterdir()} == {"a.jsonl", "b.jsonl", "c.jsonl", "b", "memory"}
+    assert (o / "c.jsonl").read_text() == "1\n2\n"
+    assert len(list((home / ".claude-sync-backups").glob("*.tgz"))) == 1
+    assert "linked" in run(home, "badge", folder, env={"CLAUDE_CONFIG_DIR": str(home / ".claude-enterprise")}).stdout
+    assert run(home, "enable", folder).stdout.startswith("already linked")
+
+    # backups: keep the newest KEEP_BACKUPS for this folder, never touch a longer key's backups
+    bk = home / ".claude-sync-backups"
+    for i in range(7):
+        (bk / f"{k}-2020010{i}-000000.tgz").write_text("x")
+    (bk / f"{k}-tofu-20200101-000000.tgz").write_text("x")
+    run(home, "disable", folder); assert run(home, "enable", folder).returncode == 0
+    assert len([p for p in bk.iterdir() if re.fullmatch(re.escape(k) + r"-\d{8}-\d{6}\.tgz", p.name)]) == 5
+    assert (bk / f"{k}-tofu-20200101-000000.tgz").exists()
+
+    # resume: prefix finds the session; linked prefers the caller's profile; stdout is only the command
+    (o / "abcd1234-0000.jsonl").write_text(f'{{"cwd":"{folder}"}}\n')
+    r = run(home, "resume", "abcd")
+    assert r.returncode == 0 and r.stdout.strip() == f"cd {folder} && cc --resume abcd1234-0000", r
+    r = run(home, "resume", "abcd", env={"CLAUDE_CONFIG_DIR": str(home / ".claude-enterprise")})
+    assert r.stdout.strip().endswith("cc-enterprise --resume abcd1234-0000"), r
+    assert run(home, "resume", "ab").returncode == 1 and run(home, "resume", "ffff").returncode == 1
+
+    # disable gives each profile its own full copy again
+    assert run(home, "disable", folder).returncode == 0
+    assert not e.is_symlink() and (e / "a.jsonl").exists() and (o / "b.jsonl").exists()
+
+    # enable --all links clean split folders and reports the ones needing a merge
+    def bucket(name, mem_cc, mem_ent):
+        f = home / "work" / name; f.mkdir()
+        kk = re.sub(r"[^a-zA-Z0-9]", "-", str(f))
+        for b, sid, m in ((home / ".claude/projects" / kk, "x1111111", mem_cc), (home / ".claude-enterprise/projects" / kk, "y2222222", mem_ent)):
+            (b / "memory").mkdir(parents=True)
+            (b / f"{sid}.jsonl").write_text(f'{{"cwd":"{f}"}}\n')
+            (b / "memory" / "MEMORY.md").write_text(m)
+        return home / ".claude-enterprise/projects" / kk
+    clean, messy = bucket("clean", "same", "same"), bucket("messy", "a", "b")
+    r = run(home, "enable", "--all")
+    assert r.returncode == 2 and clean.is_symlink() and not messy.is_symlink() and "messy" in r.stdout, r
+
+    # status warns when the profiles' cleanup periods differ
+    assert "cleanupPeriodDays differs" not in run(home, "status").stdout
+    (home / ".claude-enterprise/settings.json").write_text('{"cleanupPeriodDays": 7}')
+    assert "cc 30, enterprise 7" in run(home, "status").stdout
+
+    # scan reports kind and line, never the value
+    fake = "AKIA" + "QQQQQQQQQQQQQQQQ"
+    (o / "leaky9999.jsonl").write_text(f'{{"cwd":"{folder}"}}\n{{"message":"key {fake}"}}\n{{"x":"password\\":\\"hunter22hunter"}}\n')
+    r = run(home, "scan")
+    assert "AWS access key id: 1 line(s), e.g. 2" in r.stdout and "password/token assignment: 1 line(s), e.g. 3" in r.stdout, r
+    assert fake not in r.stdout and "hunter22" not in r.stdout
+
+    # session time comes from the last message, not the file's mtime
+    import cs
+    old = home / "old.jsonl"
+    old.write_text('{"timestamp":"2020-01-02T03:04:05.000Z"}\n')
+    assert cs.active(old) == 1577934245.0
+
+    # ---- spend: prices normalise Bedrock ids; usage dedupes repeated lines; profile comes from session-env
+    assert cs.price_for("us.anthropic.claude-opus-5-5") == cs.PRICES["claude-opus-5-5"]
+    assert cs.price_for("anthropic.claude-haiku-4-5-20251001-v1:0") == cs.PRICES["claude-haiku-4-5"]
+    assert cs.cost("claude-opus-5-5", [1e6, 1e6, 1e6, 1e6]) == 4 + 20 + 5 + 0.20
+    msg = lambda mid, ts="2020-01-02T03:04:05Z": json.dumps({"type": "assistant", "timestamp": ts, "message": {"id": mid, "model": "claude-opus-5-5", "usage": {"input_tokens": 1000000, "output_tokens": 0}}})
+    spent = o / "spend1111.jsonl"
+    spent.write_text("\n".join([msg("m1"), msg("m1"), msg("m2"), json.dumps({"type": "assistant", "timestamp": "2020-01-02T03:04:05Z", "message": {"id": "s", "model": "<synthetic>", "usage": {"input_tokens": 9}}})]) + "\n")
+    assert cs.session_usage(spent) == {"2020-W01": {"claude-opus-5-5": [2000000, 0, 0, 0]}}
+    (home / ".claude-enterprise/session-env/spend1111").mkdir(parents=True)
+    r = run(home, "spend")
+    assert r.returncode == 0 and "2020-W01" in r.stdout and "$8.00" in r.stdout, r
+    assert r.stdout.split("2020-W01")[1].split()[:2] == ["–", "$8.00"], r.stdout  # cc –, enterprise $8.00
+    assert "Not priced" not in r.stdout
+
+    # ---- tidy: only empty, idle sessions; --apply archives them
+    old = "2020-01-01T00:00:00Z"
+    empty = o / "empty111.jsonl"
+    empty.write_text(json.dumps({"type": "user", "timestamp": old, "message": {"content": "<command-name>/clear</command-name>"}}) + "\n" + json.dumps({"type": "assistant", "timestamp": old, "message": {"content": []}}) + "\n")
+    real = o / "real1111.jsonl"
+    real.write_text(json.dumps({"type": "user", "timestamp": old, "message": {"content": "fix the build"}}) + "\n")
+    r = run(home, "tidy")
+    assert "empty111" in r.stdout and "real1111" not in r.stdout and empty.exists(), r
+    assert run(home, "tidy", "--apply").returncode == 0 and not empty.exists() and real.exists()
+    assert list((home / ".claude-sync-archive").rglob("empty111.jsonl"))
+
+    # ---- mirror: one-sided skills get linked into the other profile; same-name copies are left alone
+    for d, n in ((".claude", "onlycc"), (".claude-enterprise", "onlyent"), (".claude", "both"), (".claude-enterprise", "both")):
+        (home / d / "skills" / n).mkdir(parents=True, exist_ok=True)
+    r = run(home, "mirror")
+    assert "would link  onlycc  into enterprise" in r.stdout and "differs      both" in r.stdout, r
+    run(home, "mirror", "--apply")
+    assert (home / ".claude-enterprise/skills/onlycc").resolve() == (home / ".claude/skills/onlycc").resolve()
+    assert (home / ".claude/skills/onlyent").is_symlink() and not (home / ".claude/skills/both").is_symlink()
+
+    # ---- redact: dry run changes nothing; apply rewrites and keeps valid JSON; files in use are skipped
+    leak = o / "leak2222.jsonl"
+    leak.write_text(json.dumps({"message": f"key {fake} end"}) + "\n")
+    os.utime(leak, (1, 1))
+    busy = o / "busy3333.jsonl"
+    busy.write_text(json.dumps({"message": f"key {fake}"}) + "\n")
+    r = run(home, "redact")
+    assert "would redact" in r.stdout and fake in leak.read_text() and fake not in r.stdout, r
+    run(home, "redact", "--apply")
+    line = leak.read_text().strip()
+    assert fake not in line and json.loads(line)["message"] == "key [redacted] end"
+    assert fake in busy.read_text()
+
+    # ---- settings editor: secret URL, Host/Origin/token checks, validation, backup, atomic save, Done stops it
+    import urllib.request, urllib.error
+    (home / ".claude/settings.json").write_text('{"model": "opus"}\n')
+    srv = subprocess.Popen([sys.executable, CS, "settings", "--no-open"], env={**os.environ, "HOME": str(home)}, stdout=subprocess.PIPE, text=True)
+    url = srv.stdout.readline().split()[-1]
+    origin = url.rsplit("/", 1)[0]
+    def call(path, body=None, headers=None):
+        req = urllib.request.Request(origin + path, data=None if body is None else json.dumps(body).encode(), headers=headers or {}, method="POST" if body is not None else "GET")
+        try:
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                return resp.status, resp.read().decode()
+        except urllib.error.HTTPError as err:
+            return err.code, err.read().decode()
+    ok_h = {"Origin": origin, "X-CS-Token": url.rsplit("/", 1)[1], "Content-Type": "application/json"}
+    assert call("/" + url.rsplit("/", 1)[1])[0] == 200 and call("/")[0] == 404
+    assert call("/" + url.rsplit("/", 1)[1], headers={"Host": "evil.example"})[0] == 404
+    assert call("/save", {"profile": "cc", "text": "{}"}, {**ok_h, "X-CS-Token": "wrong"})[0] == 403
+    assert call("/save", {"profile": "cc", "text": "{}"}, {**ok_h, "Origin": "http://evil.example"})[0] == 403
+    assert call("/save", {"profile": "cc", "text": "{nope"}, ok_h)[0] == 400
+    assert call("/save", {"profile": "cc", "text": "[1]"}, ok_h)[0] == 400
+    code, out = call("/save", {"profile": "cc", "text": '{"model": "sonnet"}'}, ok_h)
+    assert code == 200 and json.loads((home / ".claude/settings.json").read_text()) == {"model": "sonnet"}, out
+    assert list((home / ".claude-sync-backups").glob("settings-cc-*.json"))
+    assert call("/done", {}, ok_h)[0] == 200 and srv.wait(timeout=10) == 0
+
+    # ---- profiles: add one of each kind, launchers parse, linked folders and skills follow, N-way enable
+    assert run(home, "profile", "add", "cc-max", "--auth", "subscription").returncode == 0
+    reg = json.loads((home / ".claude-sync/profiles.json").read_text())
+    assert [p["name"] for p in reg["profiles"]] == ["cc", "cc-enterprise", "cc-max"]
+    mx = home / ".claude-max"
+    assert "ANTHROPIC_DEFAULT_OPUS_MODEL" not in (mx / "settings.json").read_text()
+    assert (mx / "projects" / k).resolve() == o.resolve() and (mx / "skills" / "onlycc").exists()
+    assert run(home, "profile", "add", "cc-api", "--auth", "api-key").returncode == 0
+    assert run(home, "profile", "add", "cc-eu", "--auth", "bedrock", "--region", "eu-west-1", "--aws-profile", "p2").returncode == 0
+    assert run(home, "profile", "add", "cc-bad", "--auth", "bedrock").returncode == 1          # no region
+    assert run(home, "profile", "add", "cc-max", "--auth", "subscription").returncode == 1     # exists
+    rc = (home / ".zshrc").read_text()
+    assert "cc-max() {" in rc and "-u ANTHROPIC_API_KEY" in rc and "security find-generic-password -s claude-sync-cc-api" in rc
+    assert 'AWS_PROFILE="p2"' in rc and 'AWS_REGION="eu-west-1"' in rc and "sk-" not in rc
+    assert subprocess.run(["zsh", "-n", str(home / ".zshrc")]).returncode == 0
+    # a folder with sessions in three profiles links everywhere in one go
+    tri = home / "work" / "tri"; tri.mkdir()
+    tk = re.sub(r"[^a-zA-Z0-9]", "-", str(tri))
+    for d, sid in ((".claude", "dd111111"), (".claude-enterprise", "dd222222"), (".claude-max", "dd333333")):
+        (home / d / "projects" / tk).mkdir(parents=True)
+        (home / d / "projects" / tk / f"{sid}.jsonl").write_text(f'{{"cwd":"{tri}"}}\n')
+    assert "max 1" in run(home, "status").stdout
+    assert run(home, "enable", tri).returncode == 0
+    tb = home / ".claude/projects" / tk
+    assert {p.name for p in tb.iterdir()} == {"dd111111.jsonl", "dd222222.jsonl", "dd333333.jsonl"}
+    for d in (".claude-enterprise", ".claude-max", ".claude-api", ".claude-eu"):
+        assert (home / d / "projects" / tk).resolve() == tb.resolve(), d
+    assert run(home, "badge", tri, env={"CLAUDE_CONFIG_DIR": str(mx)}).stdout.strip() == "🏢 max · 🔗 linked"
+    assert run(home, "resume", "dd33", "max").stdout.strip().endswith("cc-max --resume dd333333")
+    env5 = {"CS_NO_OPEN": "1", "TMPDIR": str(home)}
+    assert run(home, "browser", env=env5).returncode == 0
+    page = (home / "claude-sync.html").read_text()
+    assert page.count("data-prof=") >= 5 and "--n:5" in page and "<select class=prof" in page
+    (home / ".aws").mkdir(exist_ok=True)
+    (home / ".aws/config").write_text("[default]\nregion = us-west-2\n[sso-session odev]\nsso_region = us-east-1\n[profile risk-x]\nregion = eu-west-1\n")
+    r = subprocess.run([sys.executable, "-c", "import cs; print(sorted(cs.aws_profiles().items()))"], cwd=CS.parent, capture_output=True, text=True, env={**os.environ, "HOME": str(home)})
+    assert r.stdout.strip() == "[('default', 'us-west-2'), ('risk-x', 'eu-west-1')]", r
+
+    # onboarding wizard: answers on stdin; secrets never asked for here (Keychain step declined)
+    def wizard(answers):
+        return subprocess.run([sys.executable, CS, "onboard"], input="\n".join(answers) + "\n", text=True, capture_output=True,
+                              env={**os.environ, "HOME": str(home)})
+    r = wizard(["1", "", "y"])                       # Claude.ai login, default name (cc-max is taken -> cc-max2)
+    assert r.returncode == 0 and "added cc-max2" in r.stdout and "cc-max2() {" in r.stdout, r.stdout[-800:]
+    r = wizard(["2", "cc-console", "y", "n"])         # API key, own name, skip storing the key
+    assert r.returncode == 0 and "Keychain item claude-sync-cc-console" in r.stdout, r.stdout[-800:]
+    assert "nothing changed" in wizard(["1", "cc-nope", "n"]).stdout and not (home / ".claude-nope").exists()
+    assert subprocess.run(["zsh", "-n", str(home / ".zshrc")]).returncode == 0
+    assert "✓ config folder" in run(home, "profile", "check", "cc-max2").stdout
+    assert run(home, "profile", "remove", "cc-eu").returncode == 0 and "cc-eu()" not in (home / ".zshrc").read_text()
+    assert run(home, "profile", "remove", "cc").returncode == 1   # the owner stays
+
+    # secrets never reach the browser page
+    sys.path.insert(0, str(CS.parent))
+    from cs import mask
+    m = mask({"env": {"X": "1"}, "apiKeyHelper": "s", "model": "opus", "mcp": {"headers": {"A": "t"}}})
+    assert m == {"env": {"X": "••••"}, "apiKeyHelper": "••••", "model": "opus", "mcp": {"headers": {"A": "••••"}}}
+
+    # credential shapes pasted into prompts never reach the page
+    from cs import scrub
+    fake = "AKIA" + "ABCDEFGHIJKLMNOP"
+    assert "[hidden]" in scrub(f"export AWS_ACCESS_KEY_ID={fake}") and fake not in scrub(f"key {fake} here")
+    sk = "wJalrXUtnFEMI/K7MDENG/bPxRfiCY" + "EXAMPLEKEY"
+    assert sk not in scrub(f"aws configure set {sk} done")
+    assert "hunter22" not in scrub("password: hunter22") and "pw is fine" == scrub("pw is fine")
+    assert scrub("cd /tmp && cc --resume 98aedf07-3dd6-4362-91e8-859dc044c2c2") == "cd /tmp && cc --resume 98aedf07-3dd6-4362-91e8-859dc044c2c2"
+
+print("ok")

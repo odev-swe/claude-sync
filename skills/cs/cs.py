@@ -1,0 +1,1460 @@
+#!/usr/bin/env python3
+"""claude-sync: share a folder's sessions + memory between Claude Code profiles.
+
+usage: cs.py enable [folder | --all] | disable [folder] | status | browser | badge [folder]
+       cs.py resume <session-id-prefix> [cc|enterprise] | scan [--all] | spend | settings
+       cs.py tidy | mirror | redact   (dry run; add --apply to do it)
+       cs.py onboard   (guided set-up for a new profile; run it in a terminal)
+       cs.py profile list | check [name] | add <name> --auth subscription|api-key|bedrock [...] | remove <name>
+
+The owner profile (~/.claude) keeps the real project bucket; every other profile
+(listed in ~/.claude-sync/profiles.json) gets a symlink to it.
+"""
+import filecmp, html, json, os, re, shlex, shutil, subprocess, sys, tarfile, time
+from datetime import datetime
+from functools import lru_cache
+from pathlib import Path
+
+HOME = Path.home()
+OWNER = HOME / ".claude"
+BACKUPS = HOME / ".claude-sync-backups"
+KEEP_BACKUPS = 5  # per folder
+REGISTRY = HOME / ".claude-sync" / "profiles.json"
+DEFAULT_PROFILES = [
+    {"name": "cc", "dir": "~/.claude", "auth": "bedrock", "launcher": "manual"},
+    {"name": "cc-enterprise", "dir": "~/.claude-enterprise", "auth": "bedrock", "launcher": "manual"},
+]
+ZSHRC = HOME / ".zshrc"
+BLOCK_START, BLOCK_END = "# >>> claude-sync profiles >>>", "# <<< claude-sync profiles <<<"
+
+
+def key(folder):
+    return re.sub(r"[^a-zA-Z0-9]", "-", str(folder))
+
+
+def pair(k):
+    """(owner bucket, {other profile: bucket})"""
+    b = buckets(k)
+    own = b.pop(owner_name())
+    return own, b
+
+
+def state(k):
+    """linked: every other profile points at the owner's bucket. split: sessions live in more than one
+    profile, or only some profiles are linked. single: one profile has it, nothing to merge."""
+    o, _ = pair(k)
+    ls = link_states(k)
+    if "broken" in ls.values():
+        return "broken"
+    if ls and all(v == "linked" for v in ls.values()):
+        return "linked"
+    real = (1 if o.is_dir() else 0) + sum(v == "own" for v in ls.values())
+    return "split" if real > 1 or (real and "linked" in ls.values()) else "single"
+
+
+def sessions(b):
+    if not b.is_dir():
+        return []
+    return sorted(b.glob("*.jsonl"), key=lambda p: p.stat().st_mtime, reverse=True)
+
+
+TS = re.compile(rb'"timestamp":\s*"([^"]+)"')
+
+
+@lru_cache(maxsize=None)
+def _active(path, mtime, size):
+    with open(path, "rb") as f:
+        for n in (1 << 16, 1 << 20, 1 << 23):  # a single tool-output line can be megabytes
+            f.seek(max(0, size - n))
+            found = TS.findall(f.read())
+            if found:
+                try:
+                    return datetime.fromisoformat(found[-1].decode().replace("Z", "+00:00")).timestamp()
+                except ValueError:
+                    break
+            if n >= size:
+                break
+    return mtime
+
+
+def active(s):
+    """When the session last had a message. File mtime lies: old transcripts get touched."""
+    st = s.stat()
+    return _active(str(s), st.st_mtime, st.st_size)
+
+
+def files(root):
+    if not root.is_dir() or root.is_symlink():
+        return []
+    return [p.relative_to(root) for p in root.rglob("*") if p.is_file()]
+
+
+def is_prefix(a, b):
+    if a.stat().st_size > b.stat().st_size:
+        return False
+    with a.open("rb") as fa, b.open("rb") as fb:
+        while chunk := fa.read(1 << 20):
+            if chunk != fb.read(len(chunk)):
+                return False
+    return True
+
+
+def conflict(a, b):
+    """Same path on both sides, different content. A session copied across and then
+    continued on one side is a prefix of the other: not a conflict, keep the longer."""
+    if filecmp.cmp(a, b, shallow=False):
+        return False
+    return not (a.suffix == ".jsonl" and (is_prefix(a, b) or is_prefix(b, a)))
+
+
+def merge(src, dst):
+    # rename (not copy) so a session still open on the other side keeps its inode
+    for entry in src.iterdir():
+        t = dst / entry.name
+        if not t.exists() and not t.is_symlink():
+            entry.rename(t)
+        elif entry.is_dir() and t.is_dir():
+            merge(entry, t)
+        elif entry.is_file() and entry.stat().st_size > t.stat().st_size:
+            entry.replace(t)  # grown session: the longer copy wins
+        # else: identical, or dst already has the longer copy
+
+
+def enable(folder):
+    return enable_key(key(folder), folder)
+
+
+def enable_all():
+    linked, blocked = [], []
+    for r in rows():
+        if r["state"] == "split":
+            (linked if enable_key(r["key"], short(r["folder"])) == 0 else blocked).append(short(r["folder"]))
+    print(f"\n{len(linked)} linked" + (f"; {len(blocked)} need a memory merge first: {', '.join(blocked)}" if blocked else ""))
+    return 2 if blocked else 0
+
+
+def prune_backups(k):
+    mine = re.compile(re.escape(k) + r"-\d{8}-\d{6}\.tgz")  # exact key: ".../workspace" must not prune ".../workspace-tofu"
+    for old in sorted(p for p in BACKUPS.iterdir() if mine.fullmatch(p.name))[:-KEEP_BACKUPS]:
+        old.unlink()
+
+
+def enable_key(k, folder):
+    o, others = pair(k)
+    st = state(k)
+    if st == "linked":
+        print(f"already linked: {folder}")
+        return 0
+    if st == "broken":
+        bad = [str(b) for n, b in others.items() if link_states(k)[n] == "broken"]
+        print(f"{', '.join(bad)}: symlink that doesn't point to {o}; fix it by hand", file=sys.stderr)
+        return 1
+    real = [b for b in others.values() if b.is_dir() and not b.is_symlink()]
+    seen, conflicts = {}, []
+    for b in [o] + real:  # owner first, then each profile's own copy
+        for r in files(b):
+            if r in seen and conflict(seen[r] / r, b / r):
+                conflicts.append((seen[r] / r, b / r))
+            seen.setdefault(r, b)
+    if conflicts:
+        print(f"CONFLICTS in {short(str(folder))}: make each pair identical, then re-run enable")
+        for a, b in conflicts:
+            print(f"  {a}\n  {b}\n")
+        return 2
+    BACKUPS.mkdir(exist_ok=True)
+    backup = BACKUPS / f"{k}-{time.strftime('%Y%m%d-%H%M%S')}.tgz"
+    with tarfile.open(backup, "w:gz") as tar:
+        for b in [o] + real:
+            if b.is_dir():
+                tar.add(b, arcname=str(b.relative_to(HOME)))
+    prune_backups(k)
+    o.mkdir(parents=True, exist_ok=True)
+    for b in real:
+        merge(b, o)
+        shutil.rmtree(b)
+    for b in others.values():
+        if not b.is_symlink():
+            b.parent.mkdir(parents=True, exist_ok=True)
+            b.symlink_to(o)
+    print(f"linked: {folder} into {', '.join(label(n) for n in others)}\n  backup: {backup}")
+    return 0
+
+
+def disable(folder):
+    o, others = pair(key(folder))
+    linked = [b for b in others.values() if b.is_symlink()]
+    if not linked:
+        print(f"not linked: {folder}")
+        return 0
+    for b in linked:
+        b.unlink()
+        if o.is_dir():
+            shutil.copytree(o, b, symlinks=True)
+    print(f"split: {folder} (each profile now has its own copy)")
+    return 0
+
+
+def all_keys():
+    return sorted({p.name for _, d in profiles() if (d / "projects").is_dir() for p in (d / "projects").iterdir()})
+
+
+def folder_of(k):
+    """Real folder path, read from the cwd recorded in a session (bucket names are lossy)."""
+    for b in buckets(k).values():
+        for s in sessions(b)[:3]:
+            with s.open(errors="ignore") as f:
+                for i, line in enumerate(f):
+                    if i > 50:
+                        break
+                    if '"cwd"' in line:
+                        try:
+                            return json.loads(line)["cwd"]
+                        except (ValueError, KeyError):
+                            pass
+    return decode_key(k) or k
+
+
+def decode_key(k):
+    """Walk the filesystem matching bucket-name segments to real directory names."""
+    def walk(d, rest):
+        if not rest:
+            return d
+        try:
+            names = [n for n in os.listdir(d) if os.path.isdir(os.path.join(d, n))]
+        except OSError:
+            return None
+        for n in sorted(names, key=len, reverse=True):
+            nk = key(n)
+            if rest == nk or rest.startswith(nk + "-"):
+                found = walk(os.path.join(d, n), rest[len(nk) + 1:])
+                if found:
+                    return found
+        return None
+    return walk("/", k[1:]) if k.startswith("-") else None
+
+
+def short(path):
+    return path.replace(str(HOME), "~", 1)
+
+
+def rows():
+    """One row per folder that has sessions in at least one profile. by: {profile: [sessions]}
+    for every profile holding a real copy (a linked folder has only the owner's)."""
+    out = []
+    for k in all_keys():
+        o, others = pair(k)
+        st = state(k)
+        by = {owner_name(): sessions(o)}
+        for n, b in others.items():
+            if not b.is_symlink():
+                by[n] = sessions(b)
+        every = [s for ss in by.values() for s in ss]
+        if not every:
+            continue
+        out.append(dict(key=k, folder=folder_of(k), state=st, by=by, newest=max(active(p) for p in every)))
+    return sorted(out, key=lambda r: r["newest"], reverse=True)
+
+
+def cleanup_days(profile):
+    v = load(profile / "settings.json").get("cleanupPeriodDays")
+    return 30 if v is None else v  # Claude Code's default
+
+
+def status():
+    days = {n: cleanup_days(d) for n, d in profiles()}
+    if len(set(days.values())) > 1:
+        print(f"⚠  cleanupPeriodDays differs ({', '.join(f'{label(n)} {v}' for n, v in days.items())}): "
+              f"linked folders lose sessions older than {min(days.values())} days in all of them\n")
+    for r in rows():
+        if r["state"] == "linked":
+            print(f"🔗 linked  {short(r['folder'])}  ({len(r['by'][owner_name()])} sessions)")
+        elif r["state"] == "broken":
+            print(f"⚠  broken  {short(r['folder'])}")
+        elif r["state"] == "split":
+            counts = ", ".join(f"{label(n)} {len(ss)}" for n, ss in r["by"].items() if ss)
+            print(f"✂  split   {short(r['folder'])}  ({counts})")
+    return 0
+
+
+def current_profile():
+    cfg = Path(os.environ.get("CLAUDE_CONFIG_DIR", OWNER)).expanduser().resolve()
+    return next((n for n, d in profiles() if d.resolve() == cfg), owner_name())
+
+
+def resume(prefix, want=None):
+    """Print the resume command for a session id prefix. stdout is only the command, so
+    `eval "$(cs.py resume 98ae)"` works; everything else goes to stderr."""
+    if not re.fullmatch(r"[0-9a-fA-F-]{4,36}", prefix or ""):
+        print("give at least 4 characters of a session id", file=sys.stderr)
+        return 1
+    if want and want not in names():
+        want = next((n for n in names() if label(n) == want), None) or want
+        if want not in names():
+            print(f"unknown profile {want}; have {', '.join(names())}", file=sys.stderr)
+            return 1
+    hits = {}
+    for k in all_keys():
+        st = state(k)
+        for n, b in buckets(k).items():
+            if b.is_symlink():
+                continue
+            for s in b.glob(f"{prefix.lower()}*.jsonl"):
+                hits.setdefault(s.stem, []).append((set(names()) if st == "linked" else {n}, s, k))
+    if not hits:
+        print(f"no session starts with {prefix}", file=sys.stderr)
+        return 1
+    if len(hits) > 1:
+        print(f"{len(hits)} sessions start with {prefix}; add more characters:", file=sys.stderr)
+        for sid, found in sorted(hits.items()):
+            print(f"  {sid}  {short(folder_of(found[0][2]))}  {scrub(first_prompt(found[0][1]) or '')[:60]}", file=sys.stderr)
+        return 1
+    sid, found = next(iter(hits.items()))
+    can = set().union(*(f[0] for f in found))
+    order = [want, current_profile()] + names()
+    prof = next(n for n in order if n in can)
+    if want and want not in can:
+        print(f"note: {sid[:8]} only lives in {', '.join(label(n) for n in sorted(can))}; /cs enable its folder to resume it anywhere", file=sys.stderr)
+    print(f"cd {shlex.quote(folder_of(found[0][2]))} && {prof} --resume {sid}")
+    return 0
+
+
+def badge(folder):
+    me = current_profile()
+    k = key(folder)
+    st = state(k)
+    out = f"{'👤' if me == owner_name() else '🏢'} {label(me)}"
+    if st == "linked":
+        out += " · 🔗 linked"
+    elif st == "broken":
+        out += " · ⚠ link broken"
+    else:
+        elsewhere = {n: len(sessions(b)) for n, b in buckets(k).items() if n != me and not b.is_symlink()}
+        elsewhere = {n: c for n, c in elsewhere.items() if c}
+        if elsewhere:
+            where = label(next(iter(elsewhere))) if len(elsewhere) == 1 else f"{len(elsewhere)} other profiles"
+            out += f" · ✂ split ({sum(elsewhere.values())} sessions in {where})"
+    print(out)
+    return 0
+
+
+# ---------------------------------------------------------------- browser page
+
+SECRET = re.compile(r"token|key|secret|password|auth", re.I)
+
+
+# Credential-shaped strings: removed from the whole page, and what `scan` looks for.
+# ponytail: pattern list, not a full secret scanner; add shapes as they show up.
+CREDENTIAL_KINDS = [
+    ("AWS access key id", r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b"),
+    ("AWS secret key", r"(?<![A-Za-z0-9/+])(?=[A-Za-z0-9/+]*[0-9])(?=[A-Za-z0-9/+]*[A-Z])(?=[A-Za-z0-9/+]*[a-z])[A-Za-z0-9/+]{40}(?![A-Za-z0-9/+=])"),
+    ("Bedrock API key", r"\bABSK[A-Za-z0-9+/=]{20,}"),
+    ("Anthropic key", r"\bsk-ant-[A-Za-z0-9_-]{10,}"),
+    ("GitLab token", r"\bglpat-[A-Za-z0-9_-]{10,}"),
+    ("GitHub token", r"\bgh[pousr]_[A-Za-z0-9]{20,}|\bgithub_pat_[A-Za-z0-9_]{20,}"),
+    ("Slack token", r"\bxox[abpr]-[A-Za-z0-9-]{10,}"),
+    ("JWT", r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"),
+    ("private key", r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
+    ("password/token assignment", r"(?i:(?:secret|password|passwd|token|api[_-]?key)[\"']?\s*[:=]\s*[\"']?)[^\s\"'<&,;]{6,}"),
+]
+CREDENTIAL = re.compile("|".join(f"(?:{p})" for _, p in CREDENTIAL_KINDS))
+KIND_RE = [(n, re.compile(p)) for n, p in CREDENTIAL_KINDS]
+
+
+def scrub(text):
+    return CREDENTIAL.sub("[hidden]", text)
+
+
+NOISY = {"password/token assignment"}  # mostly config examples and docs; real keys have shapes
+
+
+def scan(everything=False):
+    """List sessions whose transcript contains credential-shaped text. Prints kinds, counts and
+    line numbers only: the values never leave the files."""
+    found, n_files = [], 0
+    for n, k, s in all_transcripts():
+        n_files += 1
+        kinds = {}
+        with s.open(errors="ignore") as f:
+            for i, line in enumerate(f, 1):
+                line = line.replace('\\"', '"').replace("\\n", "\n")  # JSON-escaped quotes hide `password":"x`
+                if not CREDENTIAL.search(line):
+                    continue
+                for name, rx in KIND_RE:
+                    if rx.search(line):
+                        kinds.setdefault(name, []).append(i)
+        if kinds:
+            found.append(("linked" if state(k) == "linked" else label(n), k, s, kinds))
+    rank = {n: i for i, (n, _) in enumerate(CREDENTIAL_KINDS)}
+    strong = [f for f in found if set(f[3]) - NOISY]
+    weak = [f for f in found if not set(f[3]) - NOISY]
+    strong.sort(key=lambda f: min(rank[n] for n in f[3]))
+    for prof, k, s, kinds in strong + (weak if everything else []):
+        sub = f" (subagent {s.stem[:14]})" if s.parent.name == "subagents" else ""
+        print(f"{prof:<10} {short(folder_of(k))}  {s.stem[:8] if not sub else s.parent.parent.name[:8]}{sub}")
+        for name, lines in sorted(kinds.items()):
+            more = f" +{len(lines) - 5} more" if len(lines) > 5 else ""
+            print(f"    {name}: {len(lines)} line(s), e.g. {', '.join(map(str, lines[:5]))}{more}")
+    print(f"\n{len(strong)} of {n_files} transcripts contain key-shaped credentials. Only counts and line numbers are shown.")
+    if weak and not everything:
+        print(f"{len(weak)} more only match password/token assignments (often config examples). Run `scan --all` to list them.")
+    return 0
+
+
+def mask(v, hide=False):
+    if isinstance(v, dict):
+        return {k: mask(x, hide or k in ("env", "headers") or bool(SECRET.search(k))) for k, x in v.items()}
+    if isinstance(v, list):
+        return [mask(x, hide) for x in v]
+    return "••••" if hide else v
+
+
+def load(p):
+    try:
+        return json.loads(Path(p).read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def first_prompt(s):
+    """First thing the user typed; falls back to the first slash command they ran."""
+    command = None
+    with s.open(errors="ignore") as f:
+        for i, line in enumerate(f):
+            if i > 600:
+                break
+            if '"type":"user"' not in line.replace(" ", ""):
+                continue
+            try:
+                d = json.loads(line)
+            except ValueError:
+                continue
+            if d.get("isMeta"):
+                continue
+            c = d.get("message", {}).get("content")
+            if isinstance(c, list):
+                c = next((x.get("text") for x in c if isinstance(x, dict) and x.get("type") == "text"), None)
+            if not isinstance(c, str) or not c.strip():
+                continue
+            c = c.strip()
+            if not c.startswith("<"):
+                return " ".join(c.split())[:160]
+            m = re.search(r"<command-name>(.*?)</command-name>", c)
+            if m and command is None:
+                a = re.search(r"<command-args>(.*?)</command-args>", c, re.S)
+                command = f"{m.group(1)} {a.group(1).strip() if a else ''}".strip()[:160]
+    return command
+
+
+def esc(x):
+    return html.escape(str(x), quote=True)
+
+
+def when(ts):
+    t, now = time.localtime(ts), time.localtime()
+    if t[:3] == now[:3]:
+        return time.strftime("%H:%M", t)
+    return time.strftime("%-d %b" if t.tm_year == now.tm_year else "%-d %b %Y", t)
+
+
+def folder_html(folder):
+    s = short(folder)
+    parent, _, base = s.rpartition("/")
+    return f'<span class=par>{esc(parent + "/") if parent else ""}</span><b>{esc(base or s)}</b>'
+
+
+def plate_name(folder):
+    s = short(folder)
+    return s if s in ("~", "/") else s.rstrip("/").rsplit("/", 1)[-1]
+
+
+ICON = {
+    "copy": '<svg viewBox="0 0 16 16" aria-hidden=true><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 3.5v-.5A1.5 1.5 0 0 0 9 1.5H4A1.5 1.5 0 0 0 2.5 3v5A1.5 1.5 0 0 0 4 9.5h.5"/></svg>',
+    "check": '<svg viewBox="0 0 16 16" aria-hidden=true><path d="M3 8.5l3.2 3L13 4.5"/></svg>',
+}
+
+PROFILE_LABEL = {"cc": "cc", "ent": "enterprise", "both": "linked"}
+
+
+def rack_order(rs):
+    order = {"linked": 0, "broken": 1, "split": 2, "single": 3}
+    return sorted(rs, key=lambda r: (order[r["state"]], -r["newest"]))
+
+
+def session_rows(rs, room):
+    items = []
+    for r in rs:
+        for n, ss in r["by"].items():
+            for s in ss:
+                items.append((s, r, "linked" if r["state"] == "linked" else n))
+    items.sort(key=lambda x: active(x[0]), reverse=True)
+    out = []
+    for s, r, p in items:
+        mt = active(s)
+        prompt = first_prompt(s)
+        can = names() if p == "linked" else [p]
+        ran = ran_in(s.stem)
+        pick = next((n for n in can if n in ran), can[0])
+        cmd = lambda exe: f"cd {shlex.quote(r['folder'])} && {exe} --resume {s.stem}"
+        chooser = '<span class="prof ghost" aria-hidden=true></span>'  # keeps every Copy button in one column
+        if len(can) > 1:
+            opts = "".join(f'<option value="{esc(n)}" data-cmd="{esc(cmd(n))}"{" selected" if n == pick else ""}>{esc(label(n))}</option>' for n in can)
+            chooser = f'<select class=prof aria-label="Profile to resume with">{opts}</select>'
+        out.append(
+            f'<li class=s data-q="{esc(" ".join([short(r["folder"]), prompt or "", s.stem, "linked" if p == "linked" else label(p), room[r["key"]]]).lower())}" '
+            f'data-ps="{esc(" ".join(can))}" data-p="{esc(p)}" data-k="{r["key"]}" tabindex=0>'
+            f'<time datetime="{time.strftime("%Y-%m-%dT%H:%M", time.localtime(mt))}" '
+            f'title="{time.strftime("%Y-%m-%d %H:%M", time.localtime(mt))}">{when(mt)}</time>'
+            f'<span class="tag {"t-linked" if p == "linked" else "t-owner" if p == owner_name() else "t-other"}">{esc("linked" if p == "linked" else label(p))}</span>'
+            f'<div class=body><div class=fold><span class=rno title="Room {room[r["key"]]} on the key rack">{room[r["key"]]}</span>{folder_html(r["folder"])}'
+            + (f'<span class=big title="Resuming loads this whole transcript into context">{s.stat().st_size / 1e6:.0f} MB</span>' if s.stat().st_size > 5e6 else '')
+            + '</div>'
+            + (f'<div class=prompt>{esc(prompt)}</div>' if prompt else '<div class="prompt none">No prompt recorded</div>')
+            + f'<div class=cmd><code>{esc(pick)} --resume {s.stem}</code>{chooser}'
+            f'<button class=copy type=button data-cmd="{esc(cmd(pick))}" data-label="{esc(label(pick))}" aria-label="Copy the resume command">'
+            f'<span class=i-copy>{ICON["copy"]}</span><span class=i-check>{ICON["check"]}</span><span class=lbl>Copy</span></button></div>'
+            f'</div></li>')
+    return "".join(out), len(items)
+
+
+def rack_rows(ordered, room):
+    out, ns = [], names()
+    for r in ordered:
+        st, name = r["state"], plate_name(r["folder"])
+
+        def cub(n):
+            c = len(r["by"].get(n, []))
+            slips = "<i></i>" * min(c, 3)
+            return (f'<span class="cub{" split" if st == "split" and c else ""}{" none" if not c else ""}" data-prof="{esc(n)}">'
+                    f'{slips}<b>{c or "–"}</b></span>')
+
+        if st == "linked":
+            n_all = len(r["by"][owner_name()])
+            walls = "".join(f'<s style="left:{100 * i / len(ns):.2f}%"></s>' for i in range(1, len(ns)))
+            cubs = f'<span class="cub both wide">{walls}<i></i><i></i><i></i><em class=bridge>linked</em><b>{n_all}</b></span>'
+            desc = f"linked, {n_all} sessions shared"
+        elif st == "broken":
+            cubs = '<span class="cub wide broken"><em>link broken</em></span>'
+            desc = "link broken"
+        else:
+            cubs = "".join(cub(n) for n in ns)
+            desc = ("split, " if st == "split" else "") + ", ".join(f"{len(r['by'].get(n, []))} in {label(n)}" for n in ns)
+        out.append(
+            f'<li><button class="room{" is-linked" if st == "linked" else ""}" type=button data-k="{r["key"]}" title="{esc(short(r["folder"]))}" '
+            f'aria-label="Room {room[r["key"]]}, {esc(name)}: {desc}. Show only this folder.">'
+            f'<span class=plate><span class=no>{room[r["key"]]}</span><span class=nm>{esc(name)}</span></span>{cubs}</button></li>')
+    return "".join(out)
+
+
+def memory_html():
+    groups = []
+    for k in all_keys():
+        st = state(k)
+        dirs = {n: b / "memory" for n, b in buckets(k).items() if not b.is_symlink() and (b / "memory").is_dir()}
+        have = {n: set(files(d)) for n, d in dirs.items()}
+        every = set().union(*have.values()) if have else set()
+        if not every:
+            continue
+        differs, same, only = [], [], []
+        for f in sorted(every, key=lambda f: (str(f) != "MEMORY.md", str(f))):
+            where = [n for n in have if f in have[n]]
+            newest = max((dirs[n] / f).stat().st_mtime for n in where)
+            if st == "linked":
+                same.append((f, "shared", "shared", newest))
+            elif len(where) < len(have):
+                only.append((f, "only", "only " + ", ".join(label(n) for n in where), newest))
+            elif all(filecmp.cmp(dirs[where[0]] / f, dirs[n] / f, shallow=False) for n in where[1:]):
+                same.append((f, "same", "same", newest))
+            else:
+                differs.append((f, "differs", "differs", newest))
+        row = lambda f, cls, text, t: (f'<tr class="m-{cls}"><td class=file>{esc(f)}</td><td><span class="mtag m-{cls}">{esc(text)}</span></td>'
+                                       f'<td class=num>{when(t)}</td></tr>')
+        body = "".join(row(*x) for x in differs + same)
+        if only:
+            counts = {}
+            for x in only:
+                counts[x[2]] = counts.get(x[2], 0) + 1
+            body += (f'<tr class=foldrow><td colspan=3><details><summary>{" · ".join(f"{c} {t}" for t, c in counts.items())}</summary><table>'
+                     + "".join(row(*x) for x in only) + '</table></details></td></tr>')
+        folder = folder_of(k)
+        lbl = folder_html(folder) if folder != k else f'<span class=par>unresolved bucket</span> <b>{esc(k)}</b>'
+        n_diff = len(differs)
+        groups.append((n_diff, short(folder),
+                       f'<details class=mgroup{" open" if n_diff else ""}><summary><h3>{lbl}'
+                       + (f'<span class=warn>{n_diff} differ{"s" if n_diff == 1 else ""}, merge before linking</span>' if n_diff else '')
+                       + ('<span class=okay>linked, one shared copy</span>' if st == "linked" else f'<span class=okay>{len(every)} files</span>' if not n_diff else '')
+                       + f'</h3></summary><table><thead><tr><th>File</th><th>State</th><th class=num>Updated</th></tr></thead>'
+                       f'<tbody>{body}</tbody></table></details>'))
+    groups.sort(key=lambda g: (-g[0], g[1]))
+    return "".join(g[2] for g in groups), sum(g[0] for g in groups), len(groups)
+
+
+def compare_table(title, per):
+    """per: {profile: {item: value}}"""
+    ns = list(per)
+    items = sorted(set().union(*per.values())) if per else []
+    cell = lambda v: f'<span class="pv {"on" if v == "enabled" else "off" if v == "installed" else "yes" if v else "no"}">{v if isinstance(v, str) else "present" if v else "–"}</span>'
+    body, n_diff = [], 0
+    for it in items:
+        vals = [per[n].get(it) for n in ns]
+        diff = len({json.dumps(v) for v in vals}) > 1
+        n_diff += diff
+        body.append(f'<tr{" class=diff" if diff else ""}><td class=file>{esc(it)}</td>' + "".join(f"<td>{cell(v)}</td>" for v in vals) + "</tr>")
+    head = "".join(f"<th>{esc(label(n))}</th>" for n in ns)
+    return (f'<section class=pgroup><h3>{title}<span class=note>{n_diff} of {len(items)} differ</span></h3>'
+            f'<table><thead><tr><th>Name</th>{head}</tr></thead><tbody>{"".join(body)}</tbody></table></section>')
+
+
+def profiles_html():
+    st = {n: load(d / "settings.json") for n, d in profiles()}
+    plug = {n: {p: ("enabled" if st[n].get("enabledPlugins", {}).get(p) else "installed")
+                for p in load(d / "plugins" / "installed_plugins.json").get("plugins", {})} for n, d in profiles()}
+    skills = {n: {p.name: True for p in (d / "skills").iterdir()} if (d / "skills").is_dir() else {} for n, d in profiles()}
+    mcp = {n: {m: True for m in load(mcp_file(n)).get("mcpServers", {})} for n in names()}
+    settings = "".join(f'<div><h4>{esc(label(n))}</h4><pre>{esc(json.dumps(mask(s), indent=2))}</pre></div>' for n, s in st.items())
+    wide = " wide" if len(names()) > 2 else ""
+    return (f'<div class="pgrid{wide}">'
+            + compare_table("Plugins", plug) + compare_table("Skills", skills) + compare_table("MCP servers", mcp)
+            + f'</div><details class=settings><summary>settings.json, side by side (secrets hidden)</summary><div class=cols>{settings}</div></details>')
+
+
+def spend_html():
+    weeks, by_week, by_folder, unpriced = spend_summary()
+    if not weeks:
+        return '<p class=note>No token usage recorded yet.</p>'
+    cols = spend_columns(by_week)
+    head = "".join(f'<th class=num>{esc(label(c) if c != "multiple" else c)}</th>' for c in cols)
+    body = "".join(f'<tr><td>{w}</td>' + "".join(f'<td class=num>{fmt_usd(by_week[w].get(c, [0])[0])}</td>' for c in cols)
+                   + f'<td class=num>{fmt_tok(sum(v[1] for v in by_week[w].values()))}</td></tr>' for w in weeks)
+    top = sorted(by_folder.items(), key=lambda kv: -sum(kv[1].values()))[:8]
+    fold = "".join(f'<tr><td>{folder_html(folder_of(k))}</td>' + "".join(f'<td class=num>{fmt_usd(c.get(col))}</td>' for col in cols)
+                   + f'<td class=num><b>{fmt_usd(sum(c.values()))}</b></td></tr>' for k, c in top)
+    note = f'<p class=note>Not priced: {esc(", ".join(unpriced))}. Add them to PRICES in cs.py.</p>' if unpriced else ''
+    return (f'<div class=sgrid><section class=pgroup><h3>By week<span class=note>last {len(weeks)} weeks</span></h3>'
+            f'<table><thead><tr><th>Week</th>{head}<th class=num>Tokens</th></tr></thead><tbody>{body}</tbody></table></section>'
+            f'<section class=pgroup><h3>Top folders<span class=note>{weeks[0]}</span></h3>'
+            f'<table><thead><tr><th>Folder</th>{head}<th class=num>Total</th></tr></thead><tbody>{fold}</tbody></table></section></div>{note}')
+
+
+def browser():
+    rs = rows()
+    ordered = rack_order(rs)
+    room = {r["key"]: f"{i:02d}" for i, r in enumerate(ordered, 1)}
+    sess, n_sess = session_rows(rs, room)
+    mem, n_memdiff, n_memfolders = memory_html()
+    ns = names()
+    fill = {
+        "SESSIONS": sess, "RACK": rack_rows(ordered, room), "MEMORY": mem, "PROFILES": profiles_html(), "SPEND": spend_html(),
+        "N_SESSIONS": str(n_sess), "N_FOLDERS": str(len(rs)),
+        "N_LINKED": str(sum(r["state"] == "linked" for r in rs)), "N_SPLIT": str(sum(r["state"] == "split" for r in rs)),
+        "N_MEMDIFF": str(n_memdiff), "N_MEMFOLDERS": str(n_memfolders), "N_PROFILES": str(len(ns)),
+        "GENERATED": time.strftime("%-d %b %Y, %H:%M"), "FROM": esc(label(current_profile())),
+        "PROFILE_BUTTONS": "".join(f'<button type=button data-prof="{esc(n)}" aria-pressed=false>{esc(label(n))}</button>' for n in ns),
+        "RACK_HEAD": "".join(f"<span>{esc(label(n))}</span>" for n in ns),
+        "RACK_STYLE": f"--n:{len(ns)};--cw:{84 if len(ns) <= 2 else 60 if len(ns) <= 4 else 52}px",
+    }
+    page = (Path(__file__).with_name("page.html")).read_text()
+    page = re.sub(r"\{\{(\w+)\}\}", lambda m: fill[m.group(1)], page)  # one pass: data can't trigger a placeholder
+    out = Path(os.environ.get("TMPDIR", "/tmp")) / "claude-sync.html"
+    out.write_text(scrub(page))
+    out.chmod(0o600)
+    if not os.environ.get("CS_NO_OPEN"):
+        subprocess.run(["open", str(out)], check=False)
+    print(f"opened {out}")
+    return 0
+
+
+# ---------------------------------------------------------------- spend
+
+# $ per million tokens: input, output, 5-minute cache write, cache read.
+# Anthropic first-party list prices (Nov 2026). Bedrock bills separately and its rates can
+# differ, so totals are an ESTIMATE: edit these to match your AWS bill.
+# ponytail: Haiku 5.5's >100K-prompt tier ($0.50/$2.50) is ignored.
+PRICES = {
+    "claude-fable-5-2": (8, 40, 10, 0.20),
+    "claude-fable-5-1": (10, 50, 12.5, 0.25),
+    "claude-fable-5": (10, 50, 12.5, 1.00),
+    "claude-opus-5-5": (4, 20, 5, 0.20),
+    "claude-opus-5": (5, 25, 6.25, 0.50),
+    "claude-opus-4-8": (5, 25, 6.25, 0.50),
+    "claude-opus-4-7": (5, 25, 6.25, 0.50),
+    "claude-opus-4-6": (5, 25, 6.25, 0.50),
+    "claude-sonnet-5-5": (2, 10, 2.5, 0.10),
+    "claude-sonnet-5": (2, 10, 2.5, 0.20),
+    "claude-sonnet-4-6": (3, 15, 3.75, 0.30),
+    "claude-sonnet-4-5": (3, 15, 3.75, 0.30),
+    "claude-haiku-5-5": (0.10, 0.50, 0.125, 0.01),
+    "claude-haiku-4-5": (1, 5, 1.25, 0.10),
+}
+USAGE_CACHE = HOME / ".claude-sync-cache" / "usage.json"
+
+
+def price_for(model):
+    m = re.sub(r"^(?:[a-z]{2,6}\.)?(?:anthropic\.)?", "", model or "")  # us. / global. and anthropic. prefixes
+    m = re.sub(r"(?:-v\d+(?::\d+)?|-\d{8})+$", "", m)                    # -20251001, -v1:0
+    return PRICES.get(m)
+
+
+def cost(model, t):
+    p = price_for(model)
+    return None if p is None else (t[0] * p[0] + t[1] * p[1] + t[2] * p[2] + t[3] * p[3]) / 1e6
+
+
+def ran_in(sid):
+    """Which profiles ran a session: each keeps session-env/<id> for the sessions it started or resumed."""
+    return {n for n, d in profiles() if (d / "session-env" / sid).exists()}
+
+
+def session_usage(s):
+    """{week: {model: [input, output, cache_write, cache_read]}} for one transcript.
+    Claude Code writes one line per content block with the same usage repeated, so dedupe by message id."""
+    seen, out = set(), {}
+    with s.open(errors="ignore") as f:
+        for line in f:
+            if '"usage"' not in line or '"assistant"' not in line:
+                continue
+            try:
+                d = json.loads(line)
+            except ValueError:
+                continue
+            m = d.get("message") or {}
+            u, mid = m.get("usage"), m.get("id") or d.get("requestId") or d.get("uuid")
+            if not isinstance(u, dict) or mid in seen:
+                continue
+            seen.add(mid)
+            try:
+                ts = datetime.fromisoformat(d["timestamp"].replace("Z", "+00:00"))
+            except (KeyError, ValueError, AttributeError):
+                continue
+            week = ts.astimezone().strftime("%G-W%V")
+            if m.get("model") == "<synthetic>":  # placeholder messages Claude Code writes itself; never billed
+                continue
+            t = out.setdefault(week, {}).setdefault(m.get("model") or "?", [0, 0, 0, 0])
+            t[0] += u.get("input_tokens") or 0
+            t[1] += u.get("output_tokens") or 0
+            t[2] += u.get("cache_creation_input_tokens") or 0
+            t[3] += u.get("cache_read_input_tokens") or 0
+    return out
+
+
+def all_transcripts():
+    """(profile, bucket key, transcript path) for every session and subagent file; linked buckets once."""
+    for k in all_keys():
+        for n, b in buckets(k).items():
+            if b.is_dir() and not b.is_symlink():
+                for s in sorted(b.rglob("*.jsonl")):
+                    yield n, k, s
+
+
+def usage_table():
+    """Rows of (who, folder key, week, model, [tokens]). who: the profile that ran it, or 'multiple'.
+    Cached per file by (mtime, size)."""
+    try:
+        cache = json.loads(USAGE_CACHE.read_text())
+    except (OSError, ValueError):
+        cache = {}
+    fresh, rows_ = {}, []
+    for n, k, s in all_transcripts():
+        st = s.stat()
+        sig = [st.st_mtime, st.st_size]
+        hit = cache.get(str(s))
+        usage = hit["usage"] if hit and hit["sig"] == sig else session_usage(s)
+        fresh[str(s)] = {"sig": sig, "usage": usage}
+        sid = s.parent.parent.name if s.parent.name == "subagents" else s.stem
+        who = ran_in(sid) or {n}
+        who = who.pop() if len(who) == 1 else "multiple"
+        for week, models in usage.items():
+            for model, t in models.items():
+                rows_.append((who, k, week, model, t))
+    USAGE_CACHE.parent.mkdir(exist_ok=True)
+    USAGE_CACHE.write_text(json.dumps(fresh))
+    return rows_
+
+
+def spend_summary(weeks=6):
+    rows_ = usage_table()
+    all_weeks = sorted({r[2] for r in rows_}, reverse=True)[:weeks]
+    by_week = {w: {} for w in all_weeks}
+    by_folder, unpriced = {}, set()
+    this_week = all_weeks[0] if all_weeks else None
+    for label, k, week, model, t in rows_:
+        c = cost(model, t)
+        if c is None:
+            unpriced.add(model)
+            c = 0.0
+        if week in by_week:
+            cell = by_week[week].setdefault(label, [0.0, 0])
+            cell[0] += c
+            cell[1] += sum(t)
+        if week == this_week:
+            f = by_folder.setdefault(k, {})
+            f[label] = f.get(label, 0.0) + c
+    return all_weeks, by_week, by_folder, sorted(unpriced)
+
+
+def spend():
+    weeks, by_week, by_folder, unpriced = spend_summary()
+    cols = spend_columns(by_week)
+    print("Estimated spend (Anthropic list prices; your Bedrock bill may differ)\n")
+    print(f"{'week':<10} " + " ".join(f"{label(c) if c != 'multiple' else c:>11}" for c in cols) + f" {'tokens':>8}")
+    for w in weeks:
+        c = by_week[w]
+        tok = sum(v[1] for v in c.values())
+        print(f"{w:<10} " + " ".join(f"{fmt_usd(c.get(col, [0])[0]):>11}" for col in cols) + f" {fmt_tok(tok):>8}")
+    if weeks:
+        print(f"\nTop folders in {weeks[0]}:")
+        top = sorted(by_folder.items(), key=lambda kv: -sum(kv[1].values()))[:8]
+        for k, c in top:
+            parts = ", ".join(f"{label(n) if n != 'multiple' else n} {fmt_usd(v)}" for n, v in sorted(c.items()) if v >= 0.005)
+            print(f"  {fmt_usd(sum(c.values())):>9}  {short(folder_of(k))}  ({parts})")
+    print("\n'multiple' = sessions resumed in more than one profile, so the split between accounts is unknown.")
+    if unpriced:
+        print(f"Not priced (add to PRICES in cs.py): {', '.join(unpriced)}")
+    return 0
+
+
+def fmt_usd(v):
+    return "–" if not v else f"${v:,.2f}"
+
+
+def fmt_tok(n):
+    return f"{n / 1e9:.1f}B" if n >= 1e9 else f"{n / 1e6:.1f}M" if n >= 1e6 else f"{n / 1e3:.0f}k"
+
+
+# ---------------------------------------------------------------- tidy
+
+ARCHIVE = HOME / ".claude-sync-archive"
+
+
+def is_empty_session(s):
+    """No prompt typed (only slash commands, interruptions or nothing) and almost no replies."""
+    replies = 0
+    with s.open(errors="ignore") as f:
+        for i, line in enumerate(f):
+            if i > 2000:
+                return False
+            if '"type":"assistant"' in line.replace(" ", ""):
+                replies += 1
+                if replies >= 4:
+                    return False
+                continue
+            if '"type":"user"' not in line.replace(" ", ""):
+                continue
+            try:
+                d = json.loads(line)
+            except ValueError:
+                continue
+            if d.get("isMeta"):
+                continue
+            c = d.get("message", {}).get("content")
+            if isinstance(c, list):
+                if any(isinstance(x, dict) and x.get("type") == "image" for x in c):
+                    return False  # an image-only prompt is a real prompt
+                c = next((x.get("text") for x in c if isinstance(x, dict) and x.get("type") == "text"), None)
+            if isinstance(c, str) and c.strip() and not c.lstrip().startswith(("<", "[Request interrupted")):
+                return False
+    return True
+
+
+def tidy(apply=False):
+    cutoff = time.time() - 3600  # never touch a session used in the last hour
+    found = [(n, k, s) for n, k, s in all_transcripts()
+             if s.parent.name != "subagents" and active(s) <= cutoff and is_empty_session(s)]
+    for n, k, s in found:
+        size = s.stat().st_size
+        text = scrub(first_prompt(s) or "no prompt")[:50]
+        print(f"{'archive' if apply else 'would archive'}  {s.stem[:8]}  {short(folder_of(k))}  {size // 1024}KB  {text}")
+        if apply:
+            dest = ARCHIVE / config_dir(n).name / k
+            dest.mkdir(parents=True, exist_ok=True)
+            s.rename(dest / s.name)
+            side = s.with_suffix("")  # <id>/ holds subagent transcripts
+            if side.is_dir():
+                side.rename(dest / side.name)
+    if not found:
+        print("nothing to tidy")
+    elif apply:
+        print(f"\n{len(found)} archived to {ARCHIVE}. Move a file back into its project folder to restore it.")
+    else:
+        print(f"\n{len(found)} empty sessions (no prompt typed, under 4 replies). Run `tidy --apply` to archive them.")
+    return 0
+
+
+# ---------------------------------------------------------------- mirror
+
+def mirror(apply=False):
+    """Share skills across every profile with symlinks (same as cs itself); report plugin and MCP drift."""
+    sk = {n: {p.name: p for p in (d / "skills").iterdir()} if (d / "skills").is_dir() else {} for n, d in profiles()}
+    acted = 0
+    for skill in sorted(set().union(*sk.values())):
+        have = {n: sk[n][skill] for n in sk if skill in sk[n]}
+        sources = {p.resolve() for p in have.values()}
+        if len(sources) > 1:
+            print(f"differs      {skill}  (separate copies in {', '.join(label(n) for n in have)}; left alone)")
+            continue
+        missing = [n for n in names() if n not in have]
+        if not missing:
+            continue
+        print(f"{'linked' if apply else 'would link'}  {skill}  into {', '.join(label(n) for n in missing)}")
+        acted += 1
+        if apply:
+            for n in missing:
+                (config_dir(n) / "skills").mkdir(parents=True, exist_ok=True)
+                (config_dir(n) / "skills" / skill).symlink_to(next(iter(sources)))
+    env = lambda n: "" if config_dir(n) == OWNER else f"CLAUDE_CONFIG_DIR={short(str(config_dir(n)))} "
+    st = {n: load(d / "settings.json") for n, d in profiles()}
+    plugins = {n: set(load(d / "plugins" / "installed_plugins.json").get("plugins", {})) for n, d in profiles()}
+    for p in sorted(set().union(*plugins.values())):
+        for n in names():
+            if p not in plugins[n]:
+                print(f"plugin       {p} is missing in {label(n)}:  {env(n)}claude plugin install {p}")
+        on = {n for n in names() if p in plugins[n] and st[n].get("enabledPlugins", {}).get(p)}
+        inst = {n for n in names() if p in plugins[n]}
+        if on and on != inst:
+            print(f"plugin       {p} is enabled only in {', '.join(label(n) for n in names() if n in on)}")
+    mcp = {n: set(load(mcp_file(n)).get("mcpServers", {})) for n in names()}
+    for m in sorted(set().union(*mcp.values())):
+        for n in names():
+            if m not in mcp[n]:
+                print(f"mcp          {m} is missing in {label(n)} (copy it with `{env(n)}claude mcp add ...`)")
+    if not apply and acted:
+        print(f"\nRun `mirror --apply` to link {acted} skill(s). Plugins and MCP servers are listed, not changed.")
+    return 0
+
+
+# ---------------------------------------------------------------- redact
+
+def redact_targets():
+    for n, k, s in all_transcripts():
+        yield s
+    for _, d in profiles():
+        if (d / "history.jsonl").is_file():
+            yield d / "history.jsonl"
+        if (d / "paste-cache").is_dir():
+            yield from sorted(p for p in (d / "paste-cache").rglob("*") if p.is_file())
+
+
+def redact(apply=False):
+    """Replace key-shaped credentials with [redacted] in transcripts, prompt history and paste cache.
+    No backup on purpose: a backup would keep the secret on disk. Dry run unless apply."""
+    strong = [(n, rx) for n, rx in KIND_RE if n not in NOISY]
+    recent = time.time() - 120
+    total, files_hit, skipped = 0, 0, []
+    for path in redact_targets():
+        if path.stat().st_mtime > recent:
+            skipped.append(path)  # possibly being written right now
+            continue
+        text = path.read_text(errors="surrogateescape")
+        if not CREDENTIAL.search(text):
+            continue
+        counts, out, broken = {}, [], 0
+        for line in text.split("\n"):
+            new = line
+            for name, rx in strong:
+                new, n = rx.subn("[redacted]", new)
+                if n:
+                    counts[name] = counts.get(name, 0) + n
+            if new != line and path.suffix == ".jsonl" and line.strip():
+                try:
+                    json.loads(new)
+                except ValueError:
+                    new, broken = line, broken + 1  # keep the line rather than corrupt the transcript
+            out.append(new)
+        if not counts:
+            continue
+        files_hit += 1
+        total += sum(counts.values())
+        what = ", ".join(f"{n} ×{c}" for n, c in sorted(counts.items()))
+        print(f"{'redacted' if apply else 'would redact'}  {short(str(path))}  {what}" + (f"  ({broken} line(s) left as-is)" if broken else ""))
+        if apply:
+            tmp = path.with_name(f".{path.name}.cs-redact")
+            tmp.write_text("\n".join(out), errors="surrogateescape")
+            os.chmod(tmp, path.stat().st_mode & 0o777)
+            os.replace(tmp, path)
+    for p in skipped:
+        if CREDENTIAL.search(p.read_text(errors="ignore")):
+            print(f"skipped       {short(str(p))}  (in use; run again later)")
+    verb = "Redacted" if apply else "Would redact"
+    print(f"\n{verb} {total} value(s) in {files_hit} file(s). Password/token assignments are left alone (mostly config examples).")
+    if not apply and files_hit:
+        print("This cannot be undone and keeps no backup. Run `redact --apply` to do it. Rotating the keys is still the real fix.")
+    return 0
+
+
+# ---------------------------------------------------------------- settings editor
+
+def settings_server(open_browser=True, idle_minutes=30):
+    """Local editor for both profiles' settings.json. 127.0.0.1 only, random port, secret URL token,
+    Host and Origin checked, JSON validated, previous file backed up, atomic write."""
+    import secrets, threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    files = {n: d / "settings.json" for n, d in profiles()}
+    token = secrets.token_urlsafe(24)
+    last = [time.time()]
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), BaseHTTPRequestHandler)
+    origin = f"http://127.0.0.1:{srv.server_address[1]}"
+
+    def page():
+        data = {"order": names(), "labels": {n: label(n) for n in names()},
+                "files": {n: {"path": short(str(p)), "text": p.read_text() if p.is_file() else "{}\n"} for n, p in files.items()}}
+        blob = json.dumps(data).replace("</", "<\\/")
+        return Path(__file__).with_name("settings.html").read_text().replace("{{DATA}}", blob).replace("{{TOKEN}}", token)
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def send(self, code, body, ctype="application/json"):
+            b = body.encode() if isinstance(body, str) else body
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(b)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Frame-Options", "DENY")
+            self.end_headers()
+            self.wfile.write(b)
+
+        def allowed(self):
+            return self.headers.get("Host") == origin[len("http://"):]  # blocks DNS rebinding
+
+        def do_GET(self):
+            last[0] = time.time()
+            if not self.allowed() or self.path != f"/{token}":
+                return self.send(404, '{"error":"not found"}')
+            self.send(200, page(), "text/html; charset=utf-8")
+
+        def do_POST(self):
+            last[0] = time.time()
+            if not self.allowed() or self.headers.get("Origin") != origin or self.headers.get("X-CS-Token") != token:
+                return self.send(403, '{"error":"forbidden"}')
+            if self.path == "/done":
+                self.send(200, '{"ok":true}')
+                return threading.Thread(target=srv.shutdown, daemon=True).start()
+            if self.path != "/save":
+                return self.send(404, '{"error":"not found"}')
+            try:
+                req = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length", 0)), 1 << 20)))
+                target, text = files[req["profile"]], req["text"]
+                if not isinstance(json.loads(text), dict):
+                    raise ValueError("settings must be a JSON object")
+            except (KeyError, TypeError, ValueError) as err:
+                return self.send(400, json.dumps({"error": f"not saved: {err}"}))
+            BACKUPS.mkdir(exist_ok=True)
+            backup = BACKUPS / f"settings-{req['profile']}-{time.strftime('%Y%m%d-%H%M%S')}.json"
+            if target.is_file():
+                shutil.copy2(target, backup)
+                mine = sorted(BACKUPS.glob(f"settings-{req['profile']}-*.json"))
+                for old in mine[:-10]:
+                    old.unlink()
+            tmp = target.with_name(f".{target.name}.cs-tmp")
+            tmp.write_text(text if text.endswith("\n") else text + "\n")
+            if target.is_file():
+                os.chmod(tmp, target.stat().st_mode & 0o777)
+            os.replace(tmp, target)
+            self.send(200, json.dumps({"ok": True, "backup": short(str(backup)) if target.is_file() else None}))
+
+    srv.RequestHandlerClass = Handler
+
+    def watchdog():
+        while True:
+            time.sleep(15)
+            if time.time() - last[0] > idle_minutes * 60:
+                return srv.shutdown()
+    threading.Thread(target=watchdog, daemon=True).start()
+    url = f"{origin}/{token}"
+    print(f"settings editor: {url}\n(stops when you press Done, or after {idle_minutes} idle minutes)", flush=True)
+    if open_browser:
+        subprocess.run(["open", url], check=False)
+    srv.serve_forever()
+    print("settings editor stopped", flush=True)
+    return 0
+
+
+# ---------------------------------------------------------------- profiles
+
+@lru_cache(maxsize=None)
+def profiles():
+    """[(name, config dir)] with the owner (~/.claude) first. Read from ~/.claude-sync/profiles.json."""
+    reg = load(REGISTRY).get("profiles") or DEFAULT_PROFILES
+    out = [(p["name"], Path(p["dir"]).expanduser()) for p in reg]
+    return sorted(out, key=lambda p: p[1] != OWNER)
+
+
+def names():
+    return [n for n, _ in profiles()]
+
+
+def owner_name():
+    return profiles()[0][0]
+
+
+def label(name):
+    """Short display name: cc-enterprise -> enterprise; the owner keeps its name."""
+    return name if name == owner_name() else re.sub(r"^cc-", "", name)
+
+
+def config_dir(name):
+    return dict(profiles())[name]
+
+
+def buckets(k):
+    return {n: d / "projects" / k for n, d in profiles()}
+
+
+def link_states(k):
+    o, others = pair(k)
+    out = {}
+    for n, b in others.items():
+        if b.is_symlink():
+            out[n] = "linked" if o.is_dir() and b.resolve() == o.resolve() else "broken"
+        else:
+            out[n] = "own" if b.is_dir() else "none"
+    return out
+
+
+def mcp_file(name):
+    return HOME / ".claude.json" if config_dir(name) == OWNER else config_dir(name) / ".claude.json"
+
+
+def spend_columns(by_week):
+    seen = {c for cells in by_week.values() for c in cells}
+    return [n for n in names() if n in seen or n == owner_name()] + (["multiple"] if "multiple" in seen else [])
+
+
+AUTHS = ("subscription", "api-key", "bedrock")
+
+
+UNSET = {  # env a launcher clears so another profile's auth can't leak in
+    "subscription": "ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN CLAUDE_CODE_USE_BEDROCK CLAUDE_CODE_USE_VERTEX AWS_BEARER_TOKEN_BEDROCK AWS_PROFILE",
+    "api-key": "ANTHROPIC_AUTH_TOKEN CLAUDE_CODE_USE_BEDROCK CLAUDE_CODE_USE_VERTEX AWS_BEARER_TOKEN_BEDROCK AWS_PROFILE",
+    "bedrock": "ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN CLAUDE_CODE_USE_VERTEX",
+}
+
+
+def registry():
+    reg = load(REGISTRY)
+    if not reg.get("profiles"):
+        reg = {"profiles": [dict(p) for p in DEFAULT_PROFILES]}
+    return reg
+
+
+def save_registry(reg):
+    REGISTRY.parent.mkdir(exist_ok=True)
+    REGISTRY.write_text(json.dumps(reg, indent=2) + "\n")
+    profiles.cache_clear()
+
+
+def launcher(p):
+    """zsh function for a generated profile. Secrets are read from Keychain at launch, never stored here."""
+    n, d = p["name"], p["dir"].replace("~", "$HOME", 1)
+    unset = " ".join(f"-u {v}" for v in UNSET[p["auth"]].split())
+    if p["auth"] == "subscription":
+        return f'{n}() {{\n  env {unset} CLAUDE_CONFIG_DIR="{d}" claude "$@"\n}}'
+    if p["auth"] == "api-key":
+        svc = p["keychain"]
+        return (f'{n}() {{\n  local key\n  key=$(security find-generic-password -s {svc} -w 2>/dev/null) || {{\n'
+                f'    echo "No \'{svc}\' in Keychain. Add it: security add-generic-password -s {svc} -a \\"$USER\\" -w" >&2\n    return 1\n  }}\n'
+                f'  env {unset} CLAUDE_CONFIG_DIR="{d}" ANTHROPIC_API_KEY="$key" claude "$@"\n}}')
+    region = f'AWS_REGION="{p["region"]}"'
+    if p.get("keychain"):
+        svc = p["keychain"]
+        return (f'{n}() {{\n  local token\n  token=$(security find-generic-password -s {svc} -w 2>/dev/null) || {{\n'
+                f'    echo "No \'{svc}\' in Keychain. Add it: security add-generic-password -s {svc} -a \\"$USER\\" -w" >&2\n    return 1\n  }}\n'
+                f'  env {unset} -u AWS_PROFILE CLAUDE_CONFIG_DIR="{d}" CLAUDE_CODE_USE_BEDROCK=1 {region} AWS_BEARER_TOKEN_BEDROCK="$token" claude "$@"\n}}')
+    return (f'{n}() {{\n  env {unset} -u AWS_BEARER_TOKEN_BEDROCK CLAUDE_CONFIG_DIR="{d}" CLAUDE_CODE_USE_BEDROCK=1 {region} '
+            f'AWS_PROFILE="{p["aws_profile"]}" claude "$@"\n}}')
+
+
+def write_launchers(reg):
+    gen = [p for p in reg["profiles"] if p.get("launcher") == "generated"]
+    block = "\n\n".join([BLOCK_START, "# Generated by claude-sync (`cs.py profile ...`). Edit profiles there, not here."]
+                        + [launcher(p) for p in gen] + [BLOCK_END]) if gen else ""
+    text = ZSHRC.read_text() if ZSHRC.exists() else ""
+    if BLOCK_START in text and BLOCK_END in text:
+        a, b = text.index(BLOCK_START), text.index(BLOCK_END) + len(BLOCK_END)
+        new = text[:a].rstrip("\n") + ("\n\n" + block if block else "") + text[b:]
+    else:
+        new = text.rstrip("\n") + ("\n\n" + block + "\n" if block else "\n")
+    if new != text:
+        if ZSHRC.exists():
+            shutil.copy2(ZSHRC, ZSHRC.with_name(".zshrc.bak-cs-profiles"))
+        ZSHRC.write_text(new)
+
+
+def profile_cmd(args):
+    sub = args[0] if args else "list"
+    reg = registry()
+    if sub == "list":
+        for n, d in profiles():
+            p = next((x for x in reg["profiles"] if x["name"] == n), {})
+            linked = sum(1 for k in all_keys() if n != owner_name() and (d / "projects" / k).is_symlink())
+            extra = p.get("region") or ""
+            print(f"{n:<16} {label(n):<12} {short(str(d)):<26} {p.get('auth', '?'):<13} {extra:<10} "
+                  f"{'owner' if n == owner_name() else f'{linked} linked folders'}  ({p.get('launcher', 'manual')} launcher)")
+        return 0
+    if sub == "add":
+        return profile_add(args[1:], reg)
+    if sub == "check":
+        return profile_check(args[1] if len(args) > 1 else None)
+    if sub == "remove" and len(args) > 1:
+        n = args[1]
+        p = next((x for x in reg["profiles"] if x["name"] == n), None)
+        if not p or Path(p["dir"]).expanduser() == OWNER:
+            print(f"can't remove {n}: {'it owns the shared buckets' if p else 'no such profile'}", file=sys.stderr)
+            return 1
+        reg["profiles"].remove(p)
+        save_registry(reg)
+        write_launchers(reg)
+        print(f"removed {n} from claude-sync" + (" and its launcher from ~/.zshrc" if p.get("launcher") == "generated" else "")
+              + f". Its files are still in {p['dir']}; delete them yourself if you want them gone.")
+        return 0
+    print("usage: cs.py profile list | add <name> --auth subscription|api-key|bedrock [--region R] "
+          "[--aws-profile P | --keychain SERVICE] | remove <name>", file=sys.stderr)
+    return 1
+
+
+def profile_add(args, reg):
+    import argparse
+    ap = argparse.ArgumentParser(prog="cs.py profile add")
+    ap.add_argument("name")
+    ap.add_argument("--auth", required=True, choices=AUTHS)
+    ap.add_argument("--region")
+    ap.add_argument("--aws-profile")
+    ap.add_argument("--keychain")
+    ap.add_argument("--dir")
+    a = ap.parse_args(args)
+    if not re.fullmatch(r"[a-z][a-z0-9-]{1,30}", a.name):
+        print("name: lowercase letters, digits and dashes, e.g. cc-max", file=sys.stderr)
+        return 1
+    if any(p["name"] == a.name for p in reg["profiles"]):
+        print(f"{a.name} already exists", file=sys.stderr)
+        return 1
+    if shutil.which(a.name) or (ZSHRC.exists() and re.search(rf"^\s*{re.escape(a.name)}\s*\(\)", ZSHRC.read_text(), re.M)):
+        print(f"`{a.name}` is already a command or shell function; pick another name", file=sys.stderr)
+        return 1
+    if a.auth == "bedrock" and (not a.region or bool(a.aws_profile) == bool(a.keychain)):
+        print("bedrock needs --region and exactly one of --aws-profile or --keychain (a bearer token's Keychain service)", file=sys.stderr)
+        return 1
+    d = Path(a.dir).expanduser() if a.dir else HOME / f".claude-{re.sub(r'^cc-', '', a.name)}"
+    if d.exists() and any(d.iterdir()):
+        print(f"{short(str(d))} already exists and isn't empty; pass --dir to choose another", file=sys.stderr)
+        return 1
+    p = {"name": a.name, "dir": short(str(d)), "auth": a.auth, "launcher": "generated"}
+    if a.auth == "api-key":
+        p["keychain"] = a.keychain or f"claude-sync-{a.name}"
+    if a.auth == "bedrock":
+        p["region"] = a.region
+        p.update({"aws_profile": a.aws_profile} if a.aws_profile else {"keychain": a.keychain})
+
+    # settings: start from the owner's, minus auth/model env that only makes sense on Bedrock
+    d.mkdir(parents=True, exist_ok=True)
+    s = load(OWNER / "settings.json")
+    plugins_on = [n for n, on in s.pop("enabledPlugins", {}).items() if on]
+    if a.auth != "bedrock" and isinstance(s.get("env"), dict):
+        s["env"] = {k: v for k, v in s["env"].items() if not re.match(r"(ANTHROPIC_|AWS_|CLAUDE_CODE_USE_)", k)}
+    (d / "settings.json").write_text(json.dumps(s, indent=2) + "\n")
+    # skills: share the owner's (same as mirror)
+    (d / "skills").mkdir(exist_ok=True)
+    for sk in (OWNER / "skills").iterdir() if (OWNER / "skills").is_dir() else []:
+        if not (d / "skills" / sk.name).exists():
+            (d / "skills" / sk.name).symlink_to(sk.resolve())
+    # folders already linked everywhere stay linked: point the new profile at them too
+    already = [k for k in all_keys() if state(k) == "linked"]
+    reg["profiles"].append(p)
+    save_registry(reg)
+    (d / "projects").mkdir(exist_ok=True)
+    for k in already:
+        (d / "projects" / k).symlink_to(OWNER / "projects" / k)
+    write_launchers(reg)
+
+    print(f"added {a.name}  ({a.auth}, {short(str(d))})")
+    print(f"  settings copied from {owner_name()}" + ("" if a.auth == "bedrock" else " (Bedrock model and auth env removed)"))
+    print(f"  {len(already)} linked folder(s) shared, skills linked, launcher `{a.name}` written to ~/.zshrc")
+    print("\nNext:")
+    print("  1. open a new terminal (or `source ~/.zshrc`)")
+    if a.auth == "subscription":
+        print(f"  2. run `{a.name}`, then `/login` and pick your Claude.ai account")
+    elif a.auth == "api-key" or p.get("keychain"):
+        print(f"  2. store the {'API key' if a.auth == 'api-key' else 'Bedrock bearer token'} (it prompts; nothing lands in shell history):")
+        print(f"     security add-generic-password -s {p['keychain']} -a \"$USER\" -w")
+        print(f"  3. run `{a.name}`")
+    else:
+        print(f"  2. make sure AWS profile `{a.aws_profile}` is logged in (aws sso login --profile {a.aws_profile}), then run `{a.name}`")
+        if not a.region.startswith("us-"):
+            print(f"     your model IDs use the `us.` prefix; for {a.region} change them in `/cs settings` (e.g. `eu.anthropic...`)")
+    if plugins_on:
+        print(f"  plugins aren't copied; install the ones you want:  CLAUDE_CONFIG_DIR={short(str(d))} claude plugin install <name>")
+        print(f"     ({owner_name()} has: {', '.join(plugins_on)})")
+    return 0
+
+
+
+def aws_profiles():
+    cfg = HOME / ".aws" / "config"
+    if not cfg.is_file():
+        return {}
+    out, cur = {}, None
+    for line in cfg.read_text().splitlines():
+        if re.match(r"\s*\[", line):  # only [default] and [profile x]; skip [sso-session x], [services x]
+            m = re.match(r"\s*\[(?:profile\s+(\S+)|(default))\s*\]", line)
+            cur = (m.group(1) or m.group(2)) if m else None
+            if cur:
+                out[cur] = None
+        elif cur and (r := re.match(r"\s*region\s*=\s*(\S+)", line)):
+            out[cur] = r.group(1)
+    return out
+
+
+def profile_check(name=None):
+    """Is each profile ready to launch? Checks files, launcher, Keychain item and AWS login; never prints secrets."""
+    reg = registry()
+    ok_all = True
+    for p in reg["profiles"]:
+        if name and p["name"] != name:
+            continue
+        d = Path(p["dir"]).expanduser()
+        checks = [("config folder", d.is_dir()), ("settings.json is valid", isinstance(load(d / "settings.json"), dict) and (d / "settings.json").is_file())]
+        if p.get("launcher") == "generated":
+            checks.append((f"launcher `{p['name']}` in ~/.zshrc", ZSHRC.is_file() and f"{p['name']}() {{" in ZSHRC.read_text()))
+        if p.get("keychain"):
+            found = subprocess.run(["security", "find-generic-password", "-s", p["keychain"]], capture_output=True).returncode == 0
+            checks.append((f"Keychain item {p['keychain']}", found))
+        if p.get("aws_profile"):
+            checks.append((f"AWS profile {p['aws_profile']} in ~/.aws/config", p["aws_profile"] in aws_profiles()))
+            if shutil.which("aws"):
+                r = subprocess.run(["aws", "sts", "get-caller-identity", "--profile", p["aws_profile"], "--query", "Account", "--output", "text"],
+                                   capture_output=True, text=True, timeout=30)
+                checks.append((f"AWS login works" + (f" (account {r.stdout.strip()})" if r.returncode == 0 else f": run `aws sso login --profile {p['aws_profile']}`"), r.returncode == 0))
+        print(f"{p['name']}  ({p.get('auth', '?')}, {p['dir']})")
+        for text, ok in checks:
+            print(f"  {'✓' if ok else '✗'} {text}")
+            ok_all &= ok
+        if p.get("auth") == "subscription":
+            print(f"  · sign-in happens inside Claude Code: run `{p['name']}`, then `/login` (once)")
+    return 0 if ok_all else 1
+
+
+def onboard(answers=None):
+    """Interactive set-up for a new profile. Run it in a terminal: python3 ~/.claude/skills/cs/cs.py onboard"""
+    feed = iter(answers) if answers is not None else None
+
+    def ask(q, default=None, choices=None):
+        while True:
+            prompt = f"{q}" + (f" [{default}]" if default else "") + ": "
+            if feed is not None:
+                v = next(feed, "")
+                print(prompt + v)
+            else:
+                try:
+                    v = input(prompt)
+                except EOFError:
+                    raise SystemExit("\ncancelled")
+            v = v.strip() or (default or "")
+            if not choices or v in choices:
+                return v
+            print(f"  pick one of: {', '.join(choices)}")
+
+    reg = registry()
+    taken = {p["name"] for p in reg["profiles"]}
+    print("claude-sync · new profile\n")
+    print("Current profiles: " + ", ".join(f"{p['name']} ({p.get('auth', '?')})" for p in reg["profiles"]) + "\n")
+    print("What will this profile sign in with?")
+    print("  1  Claude.ai account (Pro, Max, Team or Enterprise seat)")
+    print("  2  Anthropic API key (Console, pay per token)")
+    print("  3  Amazon Bedrock (an AWS account, like cc and cc-enterprise)")
+    auth = {"1": "subscription", "2": "api-key", "3": "bedrock"}[ask("Choose 1, 2 or 3", "1", ["1", "2", "3"])]
+
+    args = []
+    if auth == "bedrock":
+        profs = aws_profiles()
+        print("\nHow does this Bedrock profile authenticate?")
+        print("  1  an AWS CLI profile (SSO or keys in ~/.aws), like cc")
+        print("  2  a Bedrock API key (bearer token) kept in Keychain, like cc-enterprise")
+        how = ask("Choose 1 or 2", "1", ["1", "2"])
+        if how == "1":
+            listed = list(profs)
+            if listed:
+                print("\nAWS profiles in ~/.aws/config:")
+                for i, n in enumerate(listed, 1):
+                    print(f"  {i:>2}  {n}" + (f"  ({profs[n]})" if profs[n] else ""))
+            pick = ask("AWS profile (number or name)", listed[0] if listed else None)
+            aws = listed[int(pick) - 1] if pick.isdigit() and 0 < int(pick) <= len(listed) else pick
+            if not aws:
+                raise SystemExit("an AWS profile is required")
+            args += ["--aws-profile", aws]
+            suggested = "cc-" + re.sub(r"^risk-", "", aws).lower()
+            region_default = profs.get(aws) or "us-east-1"
+        else:
+            suggested, region_default = "cc-bedrock", "us-east-1"
+        region = ask("AWS region", region_default)
+        args += ["--region", region]
+    else:
+        suggested = {"subscription": "cc-max", "api-key": "cc-api"}[auth]
+    while suggested in taken:
+        suggested += "2"
+    name = ask("\nName (it becomes the command you type)", suggested)
+    if auth == "bedrock" and "--aws-profile" not in args:
+        args += ["--keychain", f"claude-sync-{name}"]
+
+    preview = {"name": name, "dir": f"~/.claude-{re.sub(r'^cc-', '', name)}", "auth": auth}
+    if auth == "api-key":
+        preview["keychain"] = f"claude-sync-{name}"
+    if auth == "bedrock":
+        preview["region"] = args[args.index("--region") + 1]
+        if "--aws-profile" in args:
+            preview["aws_profile"] = args[args.index("--aws-profile") + 1]
+        else:
+            preview["keychain"] = args[args.index("--keychain") + 1]
+    print(f"\nThis adds `{name}` with config in {preview['dir']}, settings copied from {owner_name()},")
+    print("your linked folders and skills shared, and this launcher in ~/.zshrc:\n")
+    print("  " + launcher(preview).replace("\n", "\n  ") + "\n")
+    if ask("Create it? (y/n)", "y", ["y", "n", "Y", "N"]).lower() != "y":
+        print("nothing changed")
+        return 0
+    if profile_add([name, "--auth", auth] + args, registry()) != 0:
+        return 1
+
+    svc = preview.get("keychain")
+    if svc:
+        what = "API key" if auth == "api-key" else "Bedrock API key"
+        if ask(f"\nStore the {what} in Keychain now? It prompts twice, input hidden (y/n)", "y", ["y", "n", "Y", "N"]).lower() == "y":
+            if feed is not None:
+                print("  (skipped in this run)")
+            else:
+                r = subprocess.run(["security", "add-generic-password", "-U", "-s", svc, "-a", os.environ.get("USER", "claude"), "-w"])
+                print("  stored" if r.returncode == 0 else "  not stored; run the command above later")
+    print("\nChecking the new profile:")
+    profile_check(name)
+    print(f"\nOpen a new terminal (or `source ~/.zshrc`) and run `{name}`.")
+    return 0
+
+
+def main(argv):
+    cmd = argv[1] if len(argv) > 1 else "status"
+    arg = argv[2] if len(argv) > 2 else None
+    if cmd == "resume":
+        return resume(arg, argv[3] if len(argv) > 3 else None)
+    if cmd == "profile":
+        return profile_cmd(argv[2:])
+    if cmd == "onboard":
+        return onboard()
+    if cmd == "scan":
+        return scan(everything=arg == "--all")
+    if cmd in ("tidy", "mirror", "redact"):
+        return {"tidy": tidy, "mirror": mirror, "redact": redact}[cmd](apply=arg == "--apply")
+    if cmd == "spend":
+        return spend()
+    if cmd == "settings":
+        return settings_server(open_browser=arg != "--no-open")
+    if cmd == "enable" and arg == "--all":
+        return enable_all()
+    folder = os.path.realpath(arg or os.getcwd())
+    fns = {"enable": enable, "disable": disable, "badge": badge,
+           "status": lambda _: status(), "browser": lambda _: browser(), "scan": lambda _: scan()}
+    if cmd not in fns:
+        print(__doc__, file=sys.stderr)
+        return 1
+    return fns[cmd](folder)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

@@ -1,0 +1,8 @@
+# Screenshots, sketches and decision-page state show real session prompts: never commit them.
+.impeccable/review/
+.impeccable/mocks/
+.impeccable/questions/
+# Local Claude Code settings for this folder
+.claude/settings.local.json
+__pycache__/
+*.pyc

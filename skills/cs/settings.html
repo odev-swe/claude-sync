@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang=en>
+<meta charset=utf-8>
+<meta name=viewport content="width=device-width,initial-scale=1">
+<meta name=color-scheme content="light dark">
+<title>claude-sync · settings</title>
+<style>
+:root{
+  --rail:#3A1E1A;--rail-ink:#E6D6BA;--rail-muted:#C4AE8C;--brass:#B8893B;--brass-hi:#D3A757;--brass-lo:#8E6A2C;--plate-ink:#2A1512;
+  --ground:#ECEEEB;--panel:#FFFFFF;--line:#D8D4CD;--line-soft:#E9E6E1;--ink:#1C1A18;--muted:#625B54;--sel:#F4ECDC;--code:#F3F0EA;
+  --baize-hi:#2F5D4A;--amber:#D69A2D;--red:#A8352A;--green-ink:#1F5A43;
+  --ease:cubic-bezier(.16,1,.3,1);
+  --f:"Avenir Next","Avenir",-apple-system,system-ui,sans-serif;--fc:"Avenir Next Condensed","Avenir Next","Arial Narrow",sans-serif;--fm:ui-monospace,"SF Mono",Menlo,monospace;
+}
+@media (prefers-color-scheme:dark){:root{--ground:#15110F;--panel:#1E1916;--line:#3A302A;--line-soft:#2B231F;--ink:#ECE6DE;--muted:#AA9F94;--sel:#2F251D;--code:#28201C;--green-ink:#8FCBAE}}
+*{box-sizing:border-box}[hidden]{display:none!important}button,textarea{color:inherit}
+body{margin:0;background:var(--ground);color:var(--ink);font:14px/1.45 var(--f);-webkit-font-smoothing:antialiased;min-height:100vh;display:flex;flex-direction:column}
+::selection{background:color-mix(in srgb,var(--brass) 38%,transparent)}
+:focus-visible{outline:2px solid var(--brass);outline-offset:2px}
+.rail{background:var(--rail);border-bottom:3px solid var(--brass);color:var(--rail-ink)}
+.rail-in{max-width:1520px;margin:0 auto;height:64px;padding:0 32px;display:flex;align-items:center;gap:20px}
+.brand{font:600 12px/1 var(--fc);letter-spacing:.22em;text-transform:uppercase;color:var(--plate-ink);background:var(--brass);padding:9px 14px;border:1px solid var(--brass-lo);box-shadow:inset 0 0 0 2px var(--brass-hi)}
+.rail h1{font:600 16px/1 var(--f);margin:0}
+.rail p{margin:0 0 0 auto;font-size:12px;color:var(--rail-muted)}
+.btn{font:500 14px/1 var(--f);border-radius:4px;padding:9px 14px;cursor:pointer;border:1px solid var(--brass-lo);background:var(--panel);color:var(--ink);transition:background .18s var(--ease)}
+.btn:hover:not(:disabled){background:color-mix(in srgb,var(--brass) 18%,var(--panel))}
+.btn:disabled{opacity:.45;cursor:default}
+.btn.primary{background:var(--brass);color:var(--plate-ink);border-color:var(--brass-lo)}
+.btn.primary:hover:not(:disabled){background:var(--brass-hi)}
+.rail .btn{background:transparent;color:var(--rail-ink);border-color:var(--brass)}
+.rail .btn:hover{background:color-mix(in srgb,var(--brass) 25%,transparent)}
+main{flex:1;max-width:1520px;width:100%;margin:0 auto;padding:24px 32px 32px;display:grid;grid-template-columns:1fr 1fr;gap:24px;align-content:start}
+.side{display:flex;flex-direction:column;min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.side header{display:flex;align-items:baseline;gap:12px;padding:12px 14px;border-bottom:1px solid var(--line-soft)}
+.pick{font:600 20px/1.2 var(--f);color:var(--ink);background:transparent;border:1px solid transparent;border-radius:4px;padding:2px 4px;margin-left:-4px;cursor:pointer}
+.pick:hover{border-color:var(--line)}
+.side header code{font:12px var(--fm);color:var(--muted)}
+.dirty{margin-left:auto;font-size:12px;font-weight:600;color:#8A5A12;background:color-mix(in srgb,var(--amber) 22%,transparent);padding:2px 7px;border-radius:3px}
+@media (prefers-color-scheme:dark){.dirty{color:#F0C27A}}
+textarea{flex:1;min-height:420px;height:calc(100vh - 300px);width:100%;resize:none;border:0;padding:14px;background:var(--code);font:12px/1.6 var(--fm);tab-size:2;white-space:pre;overflow:auto;caret-color:var(--brass-lo)}
+textarea:focus-visible{outline:2px solid var(--brass);outline-offset:-2px}
+.bar{display:flex;align-items:center;gap:10px;padding:10px 14px;border-top:1px solid var(--line-soft)}
+.state{font-size:14px;display:flex;align-items:center;gap:8px;min-width:0}
+.state.ok{color:var(--green-ink)}.state.bad{color:var(--red)}
+.state span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bar .btn:first-of-type{margin-left:auto}
+svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.diff{grid-column:1/-1;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:12px 14px;display:flex;gap:8px 12px;flex-wrap:wrap;align-items:center}
+.diff h3{font:600 14px/1 var(--f);margin:0 6px 0 0}
+.diff button{font:12px var(--fm);border:1px solid var(--line);background:var(--code);border-radius:3px;padding:4px 8px;cursor:pointer;position:relative}
+.diff button:hover{border-color:var(--brass-lo)}
+.diff button.only::after{content:"";position:absolute;top:0;right:0;border-style:solid;border-width:0 7px 7px 0;border-color:transparent var(--amber) transparent transparent}
+.diff .none{color:var(--muted)}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--rail);color:var(--rail-ink);border:1px solid var(--brass);border-radius:5px;padding:10px 16px;font-size:14px;box-shadow:0 10px 24px -12px rgba(0,0,0,.6)}
+.closed{max-width:560px;margin:96px auto;text-align:center;color:var(--muted)}
+.closed strong{display:block;color:var(--ink);font-size:20px;margin-bottom:6px}
+@media (max-width:900px){main{grid-template-columns:1fr}textarea{height:50vh}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+<header class=rail><div class=rail-in>
+  <div class=brand>claude-sync</div><h1>Settings</h1>
+  <p>Served only to this Mac. Values are shown as they are.</p>
+  <button class=btn id=done type=button>Done</button>
+</div></header>
+<main id=main>
+  <section class=side data-i=0>
+    <header><select class=pick aria-label="Profile for the left panel"></select><code data-path></code><span class=dirty hidden>Unsaved</span></header>
+    <textarea wrap=off spellcheck=false autocomplete=off aria-label="settings.json"></textarea>
+    <div class=bar><span class=state aria-live=polite></span><button class=btn data-revert type=button>Revert</button><button class="btn primary" data-save type=button>Save</button></div>
+  </section>
+  <section class=side data-i=1>
+    <header><select class=pick aria-label="Profile for the right panel"></select><code data-path></code><span class=dirty hidden>Unsaved</span></header>
+    <textarea wrap=off spellcheck=false autocomplete=off aria-label="settings.json"></textarea>
+    <div class=bar><span class=state aria-live=polite></span><button class=btn data-revert type=button>Revert</button><button class="btn primary" data-save type=button>Save</button></div>
+  </section>
+  <div class=diff id=diff></div>
+</main>
+<div class=closed id=closed hidden><strong>Editor closed.</strong>The local server has stopped. You can close this tab; run <code>/cs settings</code> to open it again.</div>
+<div class=toast id=toast role=status hidden></div>
+<script type=application/json id=data>{{DATA}}</script>
+<script>
+const DATA=JSON.parse(document.getElementById('data').textContent),TOKEN="{{TOKEN}}";
+const OK='<svg viewBox="0 0 16 16" aria-hidden=true><path d="M3 8.5l3.2 3L13 4.5"/></svg>',BAD='<svg viewBox="0 0 16 16" aria-hidden=true><path d="M8 4v5M8 11.5v.5"/><circle cx="8" cy="8" r="6.5"/></svg>';
+const buf={};for(const n of DATA.order)buf[n]={saved:DATA.files[n].text,cur:DATA.files[n].text};
+const panels=[...document.querySelectorAll('.side')].map((el,i)=>({el,i,ta:el.querySelector('textarea'),sel:el.querySelector('.pick'),p:DATA.order[Math.min(i,DATA.order.length-1)]}));
+for(const pn of panels){
+  for(const n of DATA.order)pn.sel.add(new Option(DATA.labels[n],n));
+  pn.sel.addEventListener('change',()=>show(pn,pn.sel.value));
+  pn.ta.addEventListener('input',()=>{buf[pn.p].cur=pn.ta.value;refresh()});
+  pn.ta.addEventListener('keydown',e=>{if(e.key==='Tab'){e.preventDefault();pn.ta.setRangeText('  ',pn.ta.selectionStart,pn.ta.selectionEnd,'end');buf[pn.p].cur=pn.ta.value;refresh()}});
+  pn.el.querySelector('[data-save]').addEventListener('click',()=>save(pn));
+  pn.el.querySelector('[data-revert]').addEventListener('click',()=>{buf[pn.p].cur=buf[pn.p].saved;pn.ta.value=buf[pn.p].cur;refresh()});
+}
+function show(pn,n){
+  const other=panels[1-pn.i];
+  if(other.p===n&&DATA.order.length>1){other.p=pn.p;other.sel.value=other.p;other.ta.value=buf[other.p].cur;other.el.querySelector('[data-path]').textContent=DATA.files[other.p].path}
+  pn.p=n;pn.sel.value=n;pn.ta.value=buf[n].cur;pn.el.querySelector('[data-path]').textContent=DATA.files[n].path;refresh();
+}
+function parse(t){try{const v=JSON.parse(t);return v&&typeof v==='object'&&!Array.isArray(v)?{v}:{err:'Settings must be a JSON object'}}catch(e){return{err:e.message}}}
+function refresh(){
+  for(const pn of panels){
+    const b=buf[pn.p],r=parse(b.cur),dirty=b.cur!==b.saved,st=pn.el.querySelector('.state');
+    st.className='state '+(r.err?'bad':'ok');st.innerHTML=(r.err?BAD:OK)+'<span></span>';st.querySelector('span').textContent=r.err||'Valid JSON';
+    pn.el.querySelector('.dirty').hidden=!dirty;
+    pn.el.querySelector('[data-save]').disabled=!!r.err||!dirty;pn.el.querySelector('[data-revert]').disabled=!dirty;
+  }
+  diff();
+}
+function diff(){
+  const [L,R]=panels,a=parse(buf[L.p].cur).v,b=parse(buf[R.p].cur).v,box=document.getElementById('diff');
+  box.innerHTML=`<h3>Top-level keys that differ between ${DATA.labels[L.p]} and ${DATA.labels[R.p]}</h3>`;
+  if(L.p===R.p){box.insertAdjacentHTML('beforeend','<span class=none>Pick two different profiles to compare.</span>');return}
+  if(!a||!b){box.insertAdjacentHTML('beforeend','<span class=none>Fix the JSON on both sides to compare.</span>');return}
+  const keys=[...new Set([...Object.keys(a),...Object.keys(b)])].filter(k=>JSON.stringify(a[k])!==JSON.stringify(b[k])).sort();
+  if(!keys.length){box.insertAdjacentHTML('beforeend','<span class=none>None. These two match.</span>');return}
+  for(const k of keys){
+    const btn=document.createElement('button');btn.type='button';btn.textContent=k;
+    if(!(k in a)||!(k in b)){btn.classList.add('only');btn.title=`only in ${DATA.labels[k in a?L.p:R.p]}`}
+    btn.addEventListener('click',()=>{for(const pn of panels){const ta=pn.ta,i=ta.value.indexOf(JSON.stringify(k));if(i>=0){ta.focus();ta.setSelectionRange(i,i+k.length+2);const line=ta.value.slice(0,i).split('\n').length;ta.scrollTop=Math.max(0,(line-4)*19.2)}}});
+    box.append(btn);
+  }
+}
+async function post(path,body){
+  const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-CS-Token':TOKEN},body:JSON.stringify(body||{})});
+  return [r.ok,await r.json().catch(()=>({error:'no response'}))];
+}
+async function save(pn){
+  if(pn.el.querySelector('[data-save]').disabled)return;
+  const n=pn.p,text=buf[n].cur;
+  try{
+    const [ok,res]=await post('/save',{profile:n,text});
+    if(!ok)return toast(res.error||'Not saved');
+    buf[n].saved=text;refresh();toast(`Saved ${DATA.labels[n]}`+(res.backup?`. Previous version: ${res.backup}`:''));
+  }catch{toast('Not saved: the editor server has stopped. Run /cs settings again.')}
+}
+let tt;function toast(m){const t=document.getElementById('toast');t.textContent=m;t.hidden=false;clearTimeout(tt);tt=setTimeout(()=>t.hidden=true,4000)}
+const unsaved=()=>Object.values(buf).some(b=>b.cur!==b.saved);
+document.addEventListener('keydown',e=>{if((e.metaKey||e.ctrlKey)&&e.key==='s'){e.preventDefault();const el=document.activeElement.closest?.('.side');if(el)save(panels[+el.dataset.i])}});
+document.getElementById('done').addEventListener('click',async()=>{
+  if(unsaved()&&!confirm('Discard unsaved changes and close the editor?'))return;
+  try{await post('/done')}catch{}
+  for(const b of Object.values(buf))b.saved=b.cur;
+  document.getElementById('main').hidden=true;document.querySelector('.rail .btn').hidden=true;document.getElementById('closed').hidden=false;
+});
+addEventListener('beforeunload',e=>{if(unsaved()){e.preventDefault();e.returnValue=''}});
+for(const pn of panels)show(pn,pn.p);
+</script>
+</html>
