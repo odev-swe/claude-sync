@@ -1,7 +1,7 @@
 ---
 name: cs
 description: claude-sync. Share one folder's sessions and memory between the cc and cc-enterprise profiles so either can resume the other's chats. Only run when the user invokes /cs.
-argument-hint: enable [--all] | disable | status | browser | resume <id> | scan | redact | tidy | mirror | spend | settings | onboard | profile | hooks
+argument-hint: help | enable [--all] | disable | status | browser | resume <id> | scan | redact | tidy | mirror | spend | settings | onboard | profile | hooks
 disable-model-invocation: true
 ---
 
@@ -12,6 +12,8 @@ python3 ~/.claude/skills/cs/cs.py <enable|disable|status|browser> "<primary work
 ```
 
 Some subcommands don't take a folder:
+
+- `/cs help`: show the user the cheat sheet. Run `python3 ~/.claude/skills/cs/cs.py help` and print its output as is, without summarising it.
 
 - `/cs enable --all`: `python3 ~/.claude/skills/cs/cs.py enable --all` links every split folder that has no memory conflict, and lists the ones that do. Offer to hand-merge those (see below), one folder at a time.
 - `/cs resume <id-prefix> [cc|enterprise]`: `python3 ~/.claude/skills/cs/cs.py resume <prefix> [profile]` prints the exact command to paste. Mention that `csr <prefix>` in the shell runs it directly.

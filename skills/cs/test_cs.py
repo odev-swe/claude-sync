@@ -256,6 +256,18 @@ with tempfile.TemporaryDirectory() as h:
     assert "hunter22" not in scrub("password: hunter22") and "pw is fine" == scrub("pw is fine")
     assert scrub("cd /tmp && cc --resume 98aedf07-3dd6-4362-91e8-859dc044c2c2") == "cd /tmp && cc --resume 98aedf07-3dd6-4362-91e8-859dc044c2c2"
 
+# ---- the cheat sheet lists only commands that exist
+with tempfile.TemporaryDirectory() as h3:
+    r = run(Path(h3), "help")
+    assert r.returncode == 0 and r.stdout.startswith("# claude-sync cheat sheet")
+    listed = set(re.findall(r"(?:/cs|cs\.py) ([a-z-]+)", r.stdout)) - {"help"}
+    known = {"status", "enable", "disable", "resume", "onboard", "profile", "scan", "redact", "hooks", "browser", "settings", "spend", "tidy", "mirror"}
+    assert listed <= known, listed - known
+    for c in listed:   # every listed command is dispatched (unknown ones print usage and exit 1)
+        src = CS.read_text()
+        assert f'"{c}"' in src, c
+    assert "Full cheat sheet" in run(Path(h3), "nonsense").stderr
+
 # ---- regression tests for the independent review (each reproduced a real bug before the fix)
 with tempfile.TemporaryDirectory() as h2:
     home = Path(h2).resolve()

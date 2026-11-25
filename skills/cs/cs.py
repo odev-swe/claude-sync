@@ -1622,6 +1622,9 @@ def write_json_atomic(f, data):
 def main(argv):
     cmd = argv[1] if len(argv) > 1 else "status"
     arg = argv[2] if len(argv) > 2 else None
+    if cmd in ("help", "-h", "--help"):
+        print(Path(__file__).with_name("HELP.md").read_text())
+        return 0
     if cmd == "resume":
         return resume(arg, argv[3] if len(argv) > 3 else None)
     if cmd == "profile":
@@ -1646,7 +1649,7 @@ def main(argv):
     fns = {"enable": enable, "disable": disable, "badge": badge,
            "status": lambda _: status(), "browser": lambda _: browser(), "scan": lambda _: scan()}
     if cmd not in fns:
-        print(__doc__, file=sys.stderr)
+        print(__doc__ + "\nFull cheat sheet: cs.py help", file=sys.stderr)
         return 1
     return fns[cmd](folder)
 
