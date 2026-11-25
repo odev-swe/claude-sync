@@ -673,6 +673,58 @@ def spend_html():
             f'<table><thead><tr><th>Folder</th>{head}<th class=num>Total</th></tr></thead><tbody>{fold}</tbody></table></section></div>{note}')
 
 
+def md_inline(t):
+    t = esc(t)
+    t = re.sub(r"`([^`]+)`", r"<code>\1</code>", t)
+    return re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", t)
+
+
+def help_html():
+    """HELP.md as page panels: the text before the first ## is the intro, each ## becomes a panel.
+    ponytail: renders only what the cheat sheet uses (##, paragraphs, - lists, | tables, `code`, **bold**)."""
+    md = Path(__file__).with_name("HELP.md").read_text()
+    intro, sections, cur = [], [], None
+    for line in md.splitlines():
+        if line.startswith("# "):
+            continue
+        if line.startswith("## "):
+            cur = [line[3:].strip(), []]
+            sections.append(cur)
+        elif line.strip() != "---":
+            (cur[1] if cur else intro).append(line)
+
+    def blocks(lines):
+        out, i = [], 0
+        while i < len(lines):
+            line = lines[i]
+            if line.startswith("|"):
+                rows = []
+                while i < len(lines) and lines[i].startswith("|"):
+                    rows.append([c.strip() for c in lines[i].strip().strip("|").split("|")])
+                    i += 1
+                head, body = rows[0], [r for r in rows[2:]]
+                out.append("<table><thead><tr>" + "".join(f"<th>{md_inline(c)}</th>" for c in head) + "</tr></thead><tbody>"
+                           + "".join("<tr>" + "".join(f"<td>{md_inline(c)}</td>" for c in r) + "</tr>" for r in body) + "</tbody></table>")
+            elif line.startswith("- "):
+                items = []
+                while i < len(lines) and lines[i].startswith("- "):
+                    items.append(f"<li>{md_inline(lines[i][2:])}</li>")
+                    i += 1
+                out.append("<ul>" + "".join(items) + "</ul>")
+            elif line.strip():
+                para = []
+                while i < len(lines) and lines[i].strip() and not lines[i].startswith(("|", "- ")):
+                    para.append(lines[i].strip())
+                    i += 1
+                out.append(f"<p>{md_inline(' '.join(para))}</p>")
+            else:
+                i += 1
+        return "".join(out)
+
+    panels = "".join(f'<section class="pgroup hcard"><h3>{md_inline(t)}</h3><div class=hbody>{blocks(body)}</div></section>' for t, body in sections)
+    return f'<div class=hintro>{blocks(intro)}</div><div class=hgrid>{panels}</div>'
+
+
 def browser():
     rs = rows()
     ordered = rack_order(rs)
@@ -681,7 +733,7 @@ def browser():
     mem, n_memdiff, n_memfolders = memory_html()
     ns = names()
     fill = {
-        "SESSIONS": sess, "RACK": rack_rows(ordered, room), "MEMORY": mem, "PROFILES": profiles_html(), "SPEND": spend_html(),
+        "SESSIONS": sess, "RACK": rack_rows(ordered, room), "MEMORY": mem, "PROFILES": profiles_html(), "SPEND": spend_html(), "HELP": help_html(),
         "N_SESSIONS": str(n_sess), "N_FOLDERS": str(len(rs)),
         "N_LINKED": str(sum(r["state"] == "linked" for r in rs)), "N_SPLIT": str(sum(r["state"] == "split" for r in rs)),
         "N_MEMDIFF": str(n_memdiff), "N_MEMFOLDERS": str(n_memfolders), "N_PROFILES": str(len(ns)),

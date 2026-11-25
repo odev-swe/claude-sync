@@ -180,6 +180,16 @@ tr:last-child td{border-bottom:0}
 .mtag.m-same,.mtag.m-shared{color:var(--green-ink);background:color-mix(in srgb,var(--baize-hi) 14%,transparent)}
 .mtag.m-cc{box-shadow:inset 0 0 0 1px var(--brass-lo)}
 .mtag.m-ent{background:var(--tag-ent-bg);color:var(--tag-ent-ink)}
+.hintro{max-width:80ch;margin:-4px 0 16px;color:var(--muted)}
+.hintro p,.hintro ul{margin:0 0 8px}.hintro ul{padding-left:20px}
+.hgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,600px),1fr));gap:16px;align-items:start}
+.hcard .hbody{padding:0 0 4px}
+.hcard .hbody>p,.hcard .hbody>ul{margin:10px 14px;font-size:14px;color:var(--muted);max-width:80ch}
+.hcard .hbody>ul{padding-left:18px}
+.hcard td:first-child{width:42%}
+.hcard td code,.hcard p code,.hcard li code,.hintro code,.lower .head code{font:12px var(--fm);background:var(--code);padding:1px 5px;border-radius:3px;white-space:nowrap}
+.hcard td code{white-space:normal;overflow-wrap:anywhere}
+kbd{font:12px var(--fm);border:1px solid var(--line);border-bottom-width:2px;border-radius:3px;padding:0 5px;background:var(--panel)}
 .sgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:16px;align-items:start}
 .big{margin-left:8px;font:600 12px/1 var(--f);color:#8A5A12;background:color-mix(in srgb,var(--amber) 22%,transparent);padding:2px 6px;border-radius:3px}
 @media (prefers-color-scheme:dark){.big{color:#F0C27A}}
@@ -230,7 +240,7 @@ footer{max-width:1520px;margin:0 auto;padding:0 32px 40px;color:var(--muted);fon
       <input id=q type=search placeholder="Search folder, first prompt or session ID" autocomplete=off spellcheck=false autofocus>
       <kbd>/</kbd>
     </label>
-    <nav class=jump aria-label=Sections><a href="#sessions">Sessions</a><a href="#memory">Memory</a><a href="#spend">Spend</a><a href="#profiles">Profiles</a></nav>
+    <nav class=jump aria-label=Sections><a href="#sessions">Sessions</a><a href="#memory">Memory</a><a href="#spend">Spend</a><a href="#profiles">Profiles</a><a href="#help">Help</a></nav>
     <div class=meta><b>{{N_SESSIONS}}</b> sessions · <b>{{N_FOLDERS}}</b> folders · <b>{{N_LINKED}}</b> linked · <b>{{N_SPLIT}}</b> split<br>Snapshot {{GENERATED}} from {{FROM}}</div>
   </div>
 </header>
@@ -279,6 +289,10 @@ footer{max-width:1520px;margin:0 auto;padding:0 32px 40px;color:var(--muted);fon
     <div class=head><h2 id=h-p>Profiles</h2><p>What cc and enterprise have installed. Rows that differ are marked.</p></div>
     {{PROFILES}}
   </section>
+  <section class=lower id=help aria-labelledby=h-help>
+    <div class=head><h2 id=h-help>Help</h2><p>The same cheat sheet as <code>/cs help</code>. Press <kbd>?</kbd> to jump here.</p></div>
+    {{HELP}}
+  </section>
 </main>
 <footer>Snapshot only. Run <code>/cs browser</code> again to refresh. Edit either profile's settings with <code>/cs settings</code>. Values under env and headers, and any key containing token, key, secret, password or auth, are hidden.</footer>
 <div class=sr aria-live=polite id=live></div>
@@ -307,6 +321,7 @@ const edge=()=>rack.classList.toggle('atend',rack.scrollTop+rack.clientHeight>=r
 document.addEventListener('keydown',e=>{
   if(e.key==='/'&&document.activeElement!==q&&!e.metaKey){e.preventDefault();q.focus();q.select()}
   if(e.key==='Escape'&&document.activeElement===q){q.value='';apply()}
+  if(e.key==='?'&&!/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)){e.preventDefault();document.getElementById('help').scrollIntoView({block:'start'})}
 });
 $$('.seg button[data-prof]').forEach(b=>b.addEventListener('click',()=>{prof=b.dataset.prof;$$('.seg button[data-prof]').forEach(x=>x.setAttribute('aria-pressed',x===b));apply()}));
 $$('.room').forEach(x=>x.addEventListener('click',()=>{

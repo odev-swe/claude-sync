@@ -267,6 +267,11 @@ with tempfile.TemporaryDirectory() as h3:
         src = CS.read_text()
         assert f'"{c}"' in src, c
     assert "Full cheat sheet" in run(Path(h3), "nonsense").stderr
+    r = run(Path(h3), "browser", env={"CS_NO_OPEN": "1", "TMPDIR": h3})
+    page = (Path(h3) / "claude-sync.html").read_text()
+    for title in re.findall(r"^## (.+)$", (CS.parent / "HELP.md").read_text(), re.M):
+        assert f"<h3>{title}</h3>" in page, title
+    assert 'id=help' in page and '<a href="#help">Help</a>' in page and "<code>csr 98ae</code>" in page
 
 # ---- regression tests for the independent review (each reproduced a real bug before the fix)
 with tempfile.TemporaryDirectory() as h2:
