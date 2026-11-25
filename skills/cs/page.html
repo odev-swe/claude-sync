@@ -271,7 +271,7 @@ footer{max-width:1520px;margin:0 auto;padding:0 32px 40px;color:var(--muted);fon
   </section>
 
   <section class=lower id=spend aria-labelledby=h-sp>
-    <div class=head><h2 id=h-sp>Spend</h2><p>An estimate from the token counts in your transcripts, at Anthropic list prices. Your Bedrock bill may differ; edit PRICES in cs.py to match it. "both" means sessions resumed in both profiles, so their split between accounts is unknown.</p></div>
+    <div class=head><h2 id=h-sp>Spend</h2><p>An estimate from the token counts in your transcripts, at Anthropic list prices. Your Bedrock bill may differ; edit PRICES in cs.py to match it. "multiple" means sessions resumed in more than one profile, and "unknown" means a shared session with no record of which profile ran it.</p></div>
     {{SPEND}}
   </section>
 
@@ -308,7 +308,7 @@ document.addEventListener('keydown',e=>{
   if(e.key==='/'&&document.activeElement!==q&&!e.metaKey){e.preventDefault();q.focus();q.select()}
   if(e.key==='Escape'&&document.activeElement===q){q.value='';apply()}
 });
-$$('[data-prof]').forEach(b=>b.addEventListener('click',()=>{prof=b.dataset.prof;$$('[data-prof]').forEach(x=>x.setAttribute('aria-pressed',x===b));apply()}));
+$$('.seg button[data-prof]').forEach(b=>b.addEventListener('click',()=>{prof=b.dataset.prof;$$('.seg button[data-prof]').forEach(x=>x.setAttribute('aria-pressed',x===b));apply()}));
 $$('.room').forEach(x=>x.addEventListener('click',()=>{
   folder=folder===x.dataset.k?null:x.dataset.k;
   $('#scope-name').textContent=x.querySelector('.nm').textContent;apply();
@@ -316,7 +316,7 @@ $$('.room').forEach(x=>x.addEventListener('click',()=>{
 }));
 $('#more').addEventListener('click',()=>{all=true;apply()});
 $('#unscope').addEventListener('click',()=>{folder=null;apply()});
-$('#reset').addEventListener('click',()=>{folder=null;prof='all';q.value='';$$('[data-prof]').forEach(x=>x.setAttribute('aria-pressed',x.dataset.prof==='all'));apply();q.focus()});
+$('#reset').addEventListener('click',()=>{folder=null;prof='all';q.value='';$$('.seg button[data-prof]').forEach(x=>x.setAttribute('aria-pressed',x.dataset.prof==='all'));apply();q.focus()});
 function light(r,on){
   const room=rack.querySelector(`.room[data-k="${r.dataset.k}"]`);if(!room)return;
   room.querySelectorAll(r.dataset.p==='linked'?'.cub':`.cub[data-prof="${r.dataset.p}"]`).forEach(c=>c.classList.toggle('lit',on));
@@ -340,7 +340,7 @@ document.addEventListener('click',async e=>{
   const b=e.target.closest('button[data-cmd]');if(!b)return;
   await copy(b.dataset.cmd);b.classList.add('done');b.querySelector('.lbl').textContent='Copied';
   $('#live').textContent=`Copied resume command for ${b.dataset.label}`;
-  clearTimeout(b._t);b._t=setTimeout(()=>{b.classList.remove('done');b.querySelector('.lbl').textContent=b.dataset.label},1600);
+  clearTimeout(b._t);b._t=setTimeout(()=>{b.classList.remove('done');b.querySelector('.lbl').textContent='Copy'},1600);
 });
 </script>
 </html>

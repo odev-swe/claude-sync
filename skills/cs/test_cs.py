@@ -249,8 +249,88 @@ with tempfile.TemporaryDirectory() as h:
     fake = "AKIA" + "ABCDEFGHIJKLMNOP"
     assert "[hidden]" in scrub(f"export AWS_ACCESS_KEY_ID={fake}") and fake not in scrub(f"key {fake} here")
     sk = "wJalrXUtnFEMI/K7MDENG/bPxRfiCY" + "EXAMPLEKEY"
-    assert sk not in scrub(f"aws configure set {sk} done")
+    assert sk not in scrub(f"aws_secret_access_key = {sk}") and sk not in scrub(f'"SecretAccessKey": "{sk}"')
+    assert sk not in scrub(f'AWS_SECRET_ACCESS_KEY={sk}')
+    path40 = "/Users/Bob/Projects/AppV2/Sources/Views2"
+    assert len(path40) == 40 and scrub(f'{{"cwd":"{path40}"}}') == f'{{"cwd":"{path40}"}}'   # review #6: paths survive
     assert "hunter22" not in scrub("password: hunter22") and "pw is fine" == scrub("pw is fine")
     assert scrub("cd /tmp && cc --resume 98aedf07-3dd6-4362-91e8-859dc044c2c2") == "cd /tmp && cc --resume 98aedf07-3dd6-4362-91e8-859dc044c2c2"
+
+# ---- regression tests for the independent review (each reproduced a real bug before the fix)
+with tempfile.TemporaryDirectory() as h2:
+    home = Path(h2).resolve()
+    env = lambda **kw: {**os.environ, "HOME": str(home), **kw}
+    def mk(profile_dir, folder, name, text):
+        b = home / profile_dir / "projects" / re.sub(r"[^a-zA-Z0-9]", "-", str(folder))
+        (b / Path(name).parent).mkdir(parents=True, exist_ok=True)
+        (b / name).write_text(text)
+        return b
+    w = home / "w"; w.mkdir()
+    # #1 profiles dir symlinked to the owner's: enable must not delete anything
+    (home / ".claude/projects").mkdir(parents=True)
+    (home / ".claude-enterprise").mkdir()
+    (home / ".claude-enterprise/projects").symlink_to(home / ".claude/projects")
+    f1 = w / "one"; f1.mkdir()
+    b1 = mk(".claude", f1, "s1.jsonl", f'{{"cwd":"{f1}"}}\n')
+    r = run(home, "enable", f1)
+    assert (b1 / "s1.jsonl").exists() and not b1.is_symlink(), r
+    (home / ".claude-enterprise/projects").unlink(); (home / ".claude-enterprise/projects").mkdir()
+    # #2 three profiles, two different continuations of one session: must stop, not drop one
+    (home / ".claude-sync").mkdir()
+    (home / ".claude-sync/profiles.json").write_text(json.dumps({"profiles": [
+        {"name": "cc", "dir": "~/.claude"}, {"name": "cc-ent", "dir": "~/.claude-enterprise"}, {"name": "cc-max", "dir": "~/.claude-max"}]}))
+    f2 = w / "two"; f2.mkdir()
+    mk(".claude", f2, "s.jsonl", "A\n"); mk(".claude-enterprise", f2, "s.jsonl", "A\nE\n"); mk(".claude-max", f2, "s.jsonl", "A\nMMMM\n")
+    r = run(home, "enable", f2)
+    assert r.returncode == 2 and "CONFLICTS" in r.stdout, r
+    # same chain but each a prefix of the next: links, longest wins
+    f2b = w / "chain"; f2b.mkdir()
+    mk(".claude", f2b, "s.jsonl", "A\n"); mk(".claude-enterprise", f2b, "s.jsonl", "A\nB\n"); ob = mk(".claude-max", f2b, "s.jsonl", "A\nB\nC\n")
+    assert run(home, "enable", f2b).returncode == 0
+    assert (home / ".claude/projects" / ob.name / "s.jsonl").read_text() == "A\nB\nC\n"
+    # #3 a folder in one profile where the owner has a file of that name: conflict, nothing deleted
+    f3 = w / "three"; f3.mkdir()
+    mk(".claude", f3, "notes", "owner file"); e3 = mk(".claude-enterprise", f3, "notes/important.md", "keep me")
+    r = run(home, "enable", f3)
+    assert r.returncode == 2 and (e3 / "notes/important.md").read_text() == "keep me", r
+    # #7 linked in some profiles, absent in another: that is linked, not split
+    f7 = w / "seven"; f7.mkdir()
+    b7 = mk(".claude", f7, "abcd7777.jsonl", f'{{"cwd":"{f7}"}}\n')
+    (home / ".claude-enterprise/projects" / b7.name).symlink_to(b7)
+    assert "split" not in run(home, "status").stdout.split(str(f7.name))[0].splitlines()[-1]
+    assert run(home, "resume", "abcd7777", "cc-ent").stdout.strip().endswith("cc-ent --resume abcd7777")
+    assert run(home, "enable", f7).returncode == 0 and (home / ".claude-max/projects" / b7.name).is_symlink()
+    # #4 settings backups: exact profile names, never prune another profile's or the one just made
+    bk = home / ".claude-sync-backups"; bk.mkdir(exist_ok=True)
+    for i in range(10):
+        (bk / f"settings-cc-ent-2020010{i}-000000.json").write_text("{}")
+    (home / ".claude/settings.json").write_text('{"a": 1}\n')
+    sys.path.insert(0, str(CS.parent))
+    r = subprocess.run([sys.executable, "-c", "import cs; from pathlib import Path; print(cs.backup_settings('cc', Path.home()/'.claude/settings.json'))"],
+                       env=env(), capture_output=True, text=True, cwd=CS.parent)
+    made = Path(r.stdout.strip())
+    assert made.exists() and len(list(bk.glob("settings-cc-ent-*"))) == 10, r
+    # #5 ~/.zshrc with a broken block: refuse, keep the user's lines
+    zrc = home / ".zshrc"
+    zrc.write_text("# >>> claude-sync profiles >>>\nIMPORTANT_USER_LINE=1\n")
+    r = run(home, "profile", "add", "cc-zz", "--auth", "subscription")
+    assert r.returncode != 0 and "IMPORTANT_USER_LINE=1" in zrc.read_text() and "damaged" in (r.stderr + r.stdout), r
+    zrc.write_text("export KEEP=1\n")
+    assert run(home, "profile", "add", "cc-zz", "--auth", "subscription").returncode == 0
+    assert run(home, "profile", "add", "cc-yy", "--auth", "subscription").returncode == 0
+    assert zrc.read_text().startswith("export KEEP=1\n") and zrc.read_text().count("# >>> claude-sync") == 1
+    assert run(home, "profile", "add", "cc-q", "--auth", "bedrock", "--region", "us-east-1;rm", "--aws-profile", "x").returncode == 1
+    # #10 hook never fails, even on odd input
+    for bad in ('{"transcript_path": 123}', '[]', 'null'):
+        assert subprocess.run([sys.executable, CS, "redact-hook"], input=bad, text=True, env=env()).returncode == 0
+    # #12 CRLF survives redaction
+    pc = home / ".claude/paste-cache"; pc.mkdir(parents=True)
+    crlf = pc / "x.txt"; crlf.write_bytes(b"line one\r\nkey " + ("AKIA" + "Q" * 16).encode() + b"\r\nend\r\n")
+    os.utime(crlf, (1, 1))
+    run(home, "redact", "--apply")
+    assert crlf.read_bytes() == b"line one\r\nkey [redacted]\r\nend\r\n"
+    # short() only rewrites a real HOME prefix
+    r = subprocess.run([sys.executable, "-c", "import cs, os; print(cs.short(os.path.expanduser('~') + 'by/x'))"], env=env(), capture_output=True, text=True, cwd=CS.parent)
+    assert r.stdout.strip() == str(home) + "by/x", r
 
 print("ok")

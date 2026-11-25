@@ -41,16 +41,18 @@ def pair(k):
 
 
 def state(k):
-    """linked: every other profile points at the owner's bucket. split: sessions live in more than one
-    profile, or only some profiles are linked. single: one profile has it, nothing to merge."""
+    """linked: every other profile that has the folder reaches the owner's bucket. split: separate copies
+    exist in more than one profile (or alongside a link). single: only one copy, nothing to merge."""
     o, _ = pair(k)
+    if o.is_symlink():
+        return "broken"  # the owner must hold real files
     ls = link_states(k)
     if "broken" in ls.values():
         return "broken"
-    if ls and all(v == "linked" for v in ls.values()):
+    own = sum(v == "own" for v in ls.values())
+    if not own and "linked" in ls.values():
         return "linked"
-    real = (1 if o.is_dir() else 0) + sum(v == "own" for v in ls.values())
-    return "split" if real > 1 or (real and "linked" in ls.values()) else "single"
+    return "split" if own + (1 if o.is_dir() else 0) > 1 or (own and "linked" in ls.values()) else "single"
 
 
 def sessions(b):
@@ -114,10 +116,14 @@ def merge(src, dst):
         t = dst / entry.name
         if not t.exists() and not t.is_symlink():
             entry.rename(t)
-        elif entry.is_dir() and t.is_dir():
+        elif entry.is_dir() and t.is_dir() and not t.is_symlink():
             merge(entry, t)
-        elif entry.is_file() and entry.stat().st_size > t.stat().st_size:
-            entry.replace(t)  # grown session: the longer copy wins
+        elif entry.is_file() and t.is_file():
+            if entry.stat().st_size > t.stat().st_size:
+                entry.replace(t)  # grown session: the longer copy wins (conflicts were checked)
+        else:
+            # a file in one profile where the other has a folder: enable_key refuses this case first
+            raise RuntimeError(f"type mismatch, not merged: {entry} vs {t}")
         # else: identical, or dst already has the longer copy
 
 
@@ -143,38 +149,67 @@ def prune_backups(k):
 def enable_key(k, folder):
     o, others = pair(k)
     st = state(k)
-    if st == "linked":
-        print(f"already linked: {folder}")
-        return 0
+    ls = link_states(k)
     if st == "broken":
-        bad = [str(b) for n, b in others.items() if link_states(k)[n] == "broken"]
-        print(f"{', '.join(bad)}: symlink that doesn't point to {o}; fix it by hand", file=sys.stderr)
+        bad = [str(b) for n, b in others.items() if ls[n] == "broken"] or [str(o)]
+        print(f"{', '.join(bad)}: symlink that doesn't point to the owner's real bucket {o}; fix it by hand", file=sys.stderr)
         return 1
-    real = [b for b in others.values() if b.is_dir() and not b.is_symlink()]
-    seen, conflicts = {}, []
-    for b in [o] + real:  # owner first, then each profile's own copy
-        for r in files(b):
-            if r in seen and conflict(seen[r] / r, b / r):
-                conflicts.append((seen[r] / r, b / r))
-            seen.setdefault(r, b)
+    if st == "linked":
+        pending = [n for n, v in ls.items() if v == "none"]
+        for n in pending:
+            others[n].parent.mkdir(parents=True, exist_ok=True)
+            others[n].symlink_to(o)
+        print(f"already linked: {folder}" + (f" (now also in {', '.join(label(n) for n in pending)})" if pending else ""))
+        return 0
+    o_res = o.resolve() if o.exists() else o
+    real, seen_res = [], {o_res}
+    for n, b in others.items():
+        if ls[n] == "own":
+            r = b.resolve()
+            if r in seen_res:  # two profiles reaching one directory: never merge a folder into itself
+                print(f"{b} is the same directory as another profile's bucket; fix profiles.json or the symlink by hand", file=sys.stderr)
+                return 1
+            seen_res.add(r)
+            real.append(b)
+    # conflict check: every copy against the current winner, plus file-vs-folder clashes
+    win, kind, conflicts = {}, {}, []
+    for b in [o] + real:
+        fs = files(b)
+        for r in fs:
+            for parent in r.parents:
+                if parent != Path(".") and kind.get(parent) == "file":
+                    conflicts.append((win[parent], b / r))
+                kind.setdefault(parent, "dir")
+            if kind.get(r) == "dir":
+                conflicts.append((b / r, f"a folder named {r} in another profile"))
+                continue
+            kind[r] = "file"
+            if r in win:
+                if conflict(win[r], b / r):
+                    conflicts.append((win[r], b / r))
+                elif (b / r).stat().st_size > win[r].stat().st_size:
+                    win[r] = b / r  # longer continuation becomes the copy the next one is checked against
+            else:
+                win[r] = b / r
     if conflicts:
-        print(f"CONFLICTS in {short(str(folder))}: make each pair identical, then re-run enable")
+        print(f"CONFLICTS in {short(folder)}: make each pair identical, then re-run enable")
         for a, b in conflicts:
             print(f"  {a}\n  {b}\n")
         return 2
     BACKUPS.mkdir(exist_ok=True)
     backup = BACKUPS / f"{k}-{time.strftime('%Y%m%d-%H%M%S')}.tgz"
+    arc = lambda b: str(b.relative_to(HOME)) if b.is_relative_to(HOME) else str(b).lstrip("/")
     with tarfile.open(backup, "w:gz") as tar:
         for b in [o] + real:
             if b.is_dir():
-                tar.add(b, arcname=str(b.relative_to(HOME)))
+                tar.add(b, arcname=arc(b))
     prune_backups(k)
     o.mkdir(parents=True, exist_ok=True)
     for b in real:
         merge(b, o)
         shutil.rmtree(b)
     for b in others.values():
-        if not b.is_symlink():
+        if not b.exists() and not b.is_symlink():
             b.parent.mkdir(parents=True, exist_ok=True)
             b.symlink_to(o)
     print(f"linked: {folder} into {', '.join(label(n) for n in others)}\n  backup: {backup}")
@@ -235,7 +270,8 @@ def decode_key(k):
 
 
 def short(path):
-    return path.replace(str(HOME), "~", 1)
+    path, h = str(path), str(HOME)
+    return "~" + path[len(h):] if path == h or path.startswith(h + "/") else path
 
 
 def rows():
@@ -300,7 +336,7 @@ def resume(prefix, want=None):
             if b.is_symlink():
                 continue
             for s in b.glob(f"{prefix.lower()}*.jsonl"):
-                hits.setdefault(s.stem, []).append((set(names()) if st == "linked" else {n}, s, k))
+                hits.setdefault(s.stem, []).append((set(can_resume(k)) if n == owner_name() else {n}, s, k))
     if not hits:
         print(f"no session starts with {prefix}", file=sys.stderr)
         return 1
@@ -347,7 +383,8 @@ SECRET = re.compile(r"token|key|secret|password|auth", re.I)
 # ponytail: pattern list, not a full secret scanner; add shapes as they show up.
 CREDENTIAL_KINDS = [
     ("AWS access key id", r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b"),
-    ("AWS secret key", r"(?<![A-Za-z0-9/+])(?=[A-Za-z0-9/+]*[0-9])(?=[A-Za-z0-9/+]*[A-Z])(?=[A-Za-z0-9/+]*[a-z])[A-Za-z0-9/+]{40}(?![A-Za-z0-9/+=])"),
+    # a bare 40-char run is too often a path or hash; require a secret-access-key label in front
+    ("AWS secret key", r"(?i:(?:aws_?secret_?access_?key|secret_?access_?key|aws_?secret_?key)[\\\"'\s]*[:=]\s*[\\\"']*)(?-i:(?<![A-Za-z0-9/+])[A-Za-z0-9/+]{40}(?![A-Za-z0-9/+=]))"),
     ("Bedrock API key", r"\bABSK[A-Za-z0-9+/=]{20,}"),
     ("Anthropic key", r"\bsk-ant-[A-Za-z0-9_-]{10,}"),
     ("GitLab token", r"\bglpat-[A-Za-z0-9_-]{10,}"),
@@ -492,7 +529,7 @@ def session_rows(rs, room):
     for s, r, p in items:
         mt = active(s)
         prompt = first_prompt(s)
-        can = names() if p == "linked" else [p]
+        can = can_resume(r["key"]) if p == "linked" else [p]
         ran = ran_in(s.stem)
         pick = next((n for n in can if n in ran), can[0])
         cmd = lambda exe: f"cd {shlex.quote(r['folder'])} && {exe} --resume {s.stem}"
@@ -747,8 +784,8 @@ def all_transcripts():
 
 
 def usage_table():
-    """Rows of (who, folder key, week, model, [tokens]). who: the profile that ran it, or 'multiple'.
-    Cached per file by (mtime, size)."""
+    """Rows of (who, folder key, week, model, [tokens]). who: the profile that ran it, 'multiple',
+    or 'unknown' for a shared bucket with no record of who ran it. Cached per file by (mtime, size)."""
     try:
         cache = json.loads(USAGE_CACHE.read_text())
     except (OSError, ValueError):
@@ -761,8 +798,9 @@ def usage_table():
         usage = hit["usage"] if hit and hit["sig"] == sig else session_usage(s)
         fresh[str(s)] = {"sig": sig, "usage": usage}
         sid = s.parent.parent.name if s.parent.name == "subagents" else s.stem
-        who = ran_in(sid) or {n}
-        who = who.pop() if len(who) == 1 else "multiple"
+        ran = ran_in(sid)
+        shared = n == owner_name() and "linked" in link_states(k).values()
+        who = ran.pop() if len(ran) == 1 else "multiple" if ran else ("unknown" if shared else n)
         for week, models in usage.items():
             for model, t in models.items():
                 rows_.append((who, k, week, model, t))
@@ -865,12 +903,14 @@ def tidy(apply=False):
         text = scrub(first_prompt(s) or "no prompt")[:50]
         print(f"{'archive' if apply else 'would archive'}  {s.stem[:8]}  {short(folder_of(k))}  {size // 1024}KB  {text}")
         if apply:
-            dest = ARCHIVE / config_dir(n).name / k
+            dest = ARCHIVE / n / k  # by profile name: two config dirs can share a basename
             dest.mkdir(parents=True, exist_ok=True)
-            s.rename(dest / s.name)
-            side = s.with_suffix("")  # <id>/ holds subagent transcripts
-            if side.is_dir():
-                side.rename(dest / side.name)
+            for item in (s, s.with_suffix("")):  # <id>/ holds subagent transcripts
+                if item.exists():
+                    target, i = dest / item.name, 1
+                    while target.exists():  # never overwrite an earlier archive
+                        target, i = dest / f"{item.stem}.{i}{item.suffix}", i + 1
+                    shutil.move(str(item), str(target))
     if not found:
         print("nothing to tidy")
     elif apply:
@@ -936,13 +976,13 @@ def redact_targets():
 
 def redact_file(path, apply):
     """Replace key-shaped credentials in one file. Returns ({kind: count}, lines left as-is).
-    Rewrites atomically, and only when apply is set and something matched."""
-    text = path.read_text(errors="surrogateescape")
-    if not CREDENTIAL.search(text):
+    Rewrites atomically (line endings kept), and only when apply is set and something matched."""
+    raw = path.read_bytes().decode("utf-8", "surrogateescape")
+    if not CREDENTIAL.search(raw):
         return {}, 0
     strong = [(n, rx) for n, rx in KIND_RE if n not in NOISY]
     counts, out, broken = {}, [], 0
-    for line in text.split("\n"):
+    for line in raw.split("\n"):  # \r stays inside the line, so CRLF survives
         new = line
         for name, rx in strong:
             new, n = rx.subn("[redacted]", new)
@@ -955,10 +995,11 @@ def redact_file(path, apply):
                 new, broken = line, broken + 1  # keep the line rather than corrupt the transcript
         out.append(new)
     if counts and apply:
-        tmp = path.with_name(f".{path.name}.cs-redact")
-        tmp.write_text("\n".join(out), errors="surrogateescape")
-        os.chmod(tmp, path.stat().st_mode & 0o777)
-        os.replace(tmp, path)
+        target = path.resolve()
+        tmp = target.with_name(f".{target.name}.cs-redact")
+        tmp.write_bytes("\n".join(out).encode("utf-8", "surrogateescape"))
+        os.chmod(tmp, target.stat().st_mode & 0o777)
+        os.replace(tmp, target)
     return counts, broken
 
 
@@ -992,27 +1033,29 @@ HOOK_CMD = "python3 ~/.claude/skills/cs/cs.py redact-hook"
 
 
 def redact_hook():
-    """SessionEnd hook: redact the session that just ended (+ its subagents) and this profile's prompt
-    history. Reads the hook's JSON on stdin. Never fails the hook."""
+    """SessionEnd hook: redact the session that just ended (+ its subagents) and, when no other session
+    is writing to it, this profile's prompt history. Reads the hook's JSON on stdin. Never fails."""
     try:
         data = json.load(sys.stdin)
-        t = Path(data.get("transcript_path") or "").expanduser().resolve()
-    except (ValueError, OSError, AttributeError):
-        return 0
-    roots = [(d / "projects").resolve() for _, d in profiles()]
-    if not t.is_file() or not any(t.is_relative_to(r) for r in roots):
-        return 0  # only ever touch transcripts that live in a profile's projects folder
-    cfg = Path(os.environ.get("CLAUDE_CONFIG_DIR", OWNER)).expanduser()
-    paths = [t, *sorted(t.with_suffix("").glob("subagents/*.jsonl")), cfg / "history.jsonl"]
-    n = 0
-    for p in paths:
-        try:
-            if p.is_file():
+        t = Path(str(data.get("transcript_path") or "")).expanduser().resolve()
+        roots = [(d / "projects").resolve() for _, d in profiles()]
+        if not t.is_file() or t.suffix != ".jsonl" or not any(t.is_relative_to(r) for r in roots):
+            return 0  # only ever touch transcripts that live in a profile's projects folder
+        cfg = Path(os.environ.get("CLAUDE_CONFIG_DIR", OWNER)).expanduser()
+        paths = [t, *sorted(t.with_suffix("").glob("subagents/*.jsonl"))]
+        hist = cfg / "history.jsonl"
+        if hist.is_file() and time.time() - hist.stat().st_mtime > 10:
+            paths.append(hist)  # another live session appends here; skip it while it's busy
+        n = 0
+        for p in paths:
+            try:
                 n += sum(redact_file(p, True)[0].values())
-        except OSError:
-            pass
-    if n:
-        print(f"claude-sync: redacted {n} credential-shaped value(s) from this session", file=sys.stderr)
+            except OSError:
+                pass
+        if n:
+            print(f"claude-sync: redacted {n} credential-shaped value(s) from this session", file=sys.stderr)
+    except Exception:  # a hook must never break the user's session exit
+        pass
     return 0
 
 
@@ -1024,7 +1067,11 @@ def hooks_cmd(args):
         return 1
     for n, d in profiles():
         f = d / "settings.json"
-        s = load(f) if f.is_file() else {}
+        try:
+            s = json.loads(f.read_text()) if f.is_file() else {}
+        except (OSError, ValueError):
+            print(f"{label(n):<12} skipped: {short(f)} isn't valid JSON (fix it with /cs settings)")
+            continue
         ends = s.get("hooks", {}).get("SessionEnd", [])
         has = any(h.get("command") == HOOK_CMD for e in ends for h in e.get("hooks", []))
         change = (sub == "install" and not has) or (sub == "remove" and has)
@@ -1040,12 +1087,8 @@ def hooks_cmd(args):
                     s["hooks"].pop("SessionEnd")
                     if not s["hooks"]:
                         s.pop("hooks")
-            if f.is_file():
-                BACKUPS.mkdir(exist_ok=True)
-                shutil.copy2(f, BACKUPS / f"settings-{n}-{time.strftime('%Y%m%d-%H%M%S')}.json")
-            tmp = f.with_name(f".{f.name}.cs-tmp")
-            tmp.write_text(json.dumps(s, indent=2) + "\n")
-            os.replace(tmp, f)
+            backup_settings(n, f)
+            write_json_atomic(f, s)
         on = has if not change else sub == "install"
         print(f"{label(n):<12} auto-redact {'on' if on else 'off'}" + ("  (changed)" if change else ""))
     return 0
@@ -1068,7 +1111,7 @@ def settings_server(open_browser=True, idle_minutes=30):
         data = {"order": names(), "labels": {n: label(n) for n in names()},
                 "files": {n: {"path": short(str(p)), "text": p.read_text() if p.is_file() else "{}\n"} for n, p in files.items()}}
         blob = json.dumps(data).replace("</", "<\\/")
-        return Path(__file__).with_name("settings.html").read_text().replace("{{DATA}}", blob).replace("{{TOKEN}}", token)
+        return Path(__file__).with_name("settings.html").read_text().replace("{{TOKEN}}", token).replace("{{DATA}}", blob)
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *a):
@@ -1103,25 +1146,15 @@ def settings_server(open_browser=True, idle_minutes=30):
             if self.path != "/save":
                 return self.send(404, '{"error":"not found"}')
             try:
-                req = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length", 0)), 1 << 20)))
+                req = json.loads(self.rfile.read(max(0, min(int(self.headers.get("Content-Length", 0)), 1 << 20))))
                 target, text = files[req["profile"]], req["text"]
                 if not isinstance(json.loads(text), dict):
                     raise ValueError("settings must be a JSON object")
             except (KeyError, TypeError, ValueError) as err:
                 return self.send(400, json.dumps({"error": f"not saved: {err}"}))
-            BACKUPS.mkdir(exist_ok=True)
-            backup = BACKUPS / f"settings-{req['profile']}-{time.strftime('%Y%m%d-%H%M%S')}.json"
-            if target.is_file():
-                shutil.copy2(target, backup)
-                mine = sorted(BACKUPS.glob(f"settings-{req['profile']}-*.json"))
-                for old in mine[:-10]:
-                    old.unlink()
-            tmp = target.with_name(f".{target.name}.cs-tmp")
-            tmp.write_text(text if text.endswith("\n") else text + "\n")
-            if target.is_file():
-                os.chmod(tmp, target.stat().st_mode & 0o777)
-            os.replace(tmp, target)
-            self.send(200, json.dumps({"ok": True, "backup": short(str(backup)) if target.is_file() else None}))
+            backup = backup_settings(req["profile"], target)
+            write_json_atomic(target, text)
+            self.send(200, json.dumps({"ok": True, "backup": short(backup) if backup else None}))
 
     srv.RequestHandlerClass = Handler
 
@@ -1144,10 +1177,19 @@ def settings_server(open_browser=True, idle_minutes=30):
 
 @lru_cache(maxsize=None)
 def profiles():
-    """[(name, config dir)] with the owner (~/.claude) first. Read from ~/.claude-sync/profiles.json."""
+    """[(name, config dir)] with the owner (~/.claude) first. Read from ~/.claude-sync/profiles.json.
+    A profile whose dir resolves to one already listed is skipped (it would merge a bucket into itself)."""
     reg = load(REGISTRY).get("profiles") or DEFAULT_PROFILES
-    out = [(p["name"], Path(p["dir"]).expanduser()) for p in reg]
-    return sorted(out, key=lambda p: p[1] != OWNER)
+    out, seen = [], set()
+    for p in sorted(reg, key=lambda p: Path(p["dir"]).expanduser() != OWNER):
+        d = Path(p["dir"]).expanduser()
+        r = d.resolve()
+        if r in seen:
+            print(f"claude-sync: ignoring profile {p['name']}: {d} is the same directory as another profile", file=sys.stderr)
+            continue
+        seen.add(r)
+        out.append((p["name"], d))
+    return out
 
 
 def names():
@@ -1172,11 +1214,16 @@ def buckets(k):
 
 
 def link_states(k):
+    """Per other profile: linked (resolves to the owner's bucket, by symlink or any other route),
+    broken (symlink elsewhere), own (a real separate bucket) or none."""
     o, others = pair(k)
+    o_res = o.resolve() if o.exists() else None
     out = {}
     for n, b in others.items():
-        if b.is_symlink():
-            out[n] = "linked" if o.is_dir() and b.resolve() == o.resolve() else "broken"
+        if b.exists() and o_res is not None and b.resolve() == o_res:
+            out[n] = "linked"
+        elif b.is_symlink():
+            out[n] = "broken"
         else:
             out[n] = "own" if b.is_dir() else "none"
     return out
@@ -1188,7 +1235,7 @@ def mcp_file(name):
 
 def spend_columns(by_week):
     seen = {c for cells in by_week.values() for c in cells}
-    return [n for n in names() if n in seen or n == owner_name()] + (["multiple"] if "multiple" in seen else [])
+    return [n for n in names() if n in seen or n == owner_name()] + [c for c in ("multiple", "unknown") if c in seen]
 
 
 AUTHS = ("subscription", "api-key", "bedrock")
@@ -1215,7 +1262,12 @@ def save_registry(reg):
 
 
 def launcher(p):
-    """zsh function for a generated profile. Secrets are read from Keychain at launch, never stored here."""
+    """zsh function for a generated profile. Secrets are read from Keychain at launch, never stored here.
+    Every value is validated to a safe character set, so nothing can inject shell code."""
+    for field in ("name", "dir", "region", "aws_profile", "keychain"):
+        v = p.get(field)
+        if v is not None and (not SAFE_ARG.fullmatch(v.replace("~", "", 1)) or v.startswith("-")):
+            raise ValueError(f"unsafe {field}: {v!r}")
     n, d = p["name"], p["dir"].replace("~", "$HOME", 1)
     unset = " ".join(f"-u {v}" for v in UNSET[p["auth"]].split())
     if p["auth"] == "subscription":
@@ -1235,20 +1287,43 @@ def launcher(p):
             f'AWS_PROFILE="{p["aws_profile"]}" claude "$@"\n}}')
 
 
+def zshrc_problem():
+    """Why the claude-sync block in ~/.zshrc can't be safely rewritten, or None."""
+    text = ZSHRC.read_text() if ZSHRC.exists() else ""
+    starts, ends = text.count(BLOCK_START), text.count(BLOCK_END)
+    if (starts, ends) not in ((0, 0), (1, 1)) or (starts and text.index(BLOCK_START) > text.index(BLOCK_END)):
+        return (f"~/.zshrc has a damaged claude-sync block ({starts} start / {ends} end markers). "
+                f"Fix or delete the lines between `{BLOCK_START}` and `{BLOCK_END}` by hand, then rerun.")
+    return None
+
+
 def write_launchers(reg):
+    """Rewrite only the claude-sync block in ~/.zshrc. Refuses (changes nothing) when the markers are
+    missing one half, out of order or repeated, so a hand edit can never cost the user their own lines."""
     gen = [p for p in reg["profiles"] if p.get("launcher") == "generated"]
+    problem = zshrc_problem()
+    if problem:
+        raise SystemExit(problem)
+    text = ZSHRC.read_text() if ZSHRC.exists() else ""
+    starts = text.count(BLOCK_START)
     block = "\n\n".join([BLOCK_START, "# Generated by claude-sync (`cs.py profile ...`). Edit profiles there, not here."]
                         + [launcher(p) for p in gen] + [BLOCK_END]) if gen else ""
-    text = ZSHRC.read_text() if ZSHRC.exists() else ""
-    if BLOCK_START in text and BLOCK_END in text:
+    if starts:
         a, b = text.index(BLOCK_START), text.index(BLOCK_END) + len(BLOCK_END)
         new = text[:a].rstrip("\n") + ("\n\n" + block if block else "") + text[b:]
+        if not new.endswith("\n"):
+            new += "\n"
+    elif block:
+        new = text + ("\n" if text and not text.endswith("\n") else "") + "\n" + block + "\n"
     else:
-        new = text.rstrip("\n") + ("\n\n" + block + "\n" if block else "\n")
+        return  # nothing generated and no block: leave the file alone
     if new != text:
         if ZSHRC.exists():
-            shutil.copy2(ZSHRC, ZSHRC.with_name(".zshrc.bak-cs-profiles"))
-        ZSHRC.write_text(new)
+            stamp = time.strftime("%Y%m%d-%H%M%S")
+            shutil.copy2(ZSHRC, HOME / f".zshrc.bak-cs-{stamp}")
+            for old in sorted(HOME.glob(".zshrc.bak-cs-2*"))[:-5]:
+                old.unlink()
+        (ZSHRC.resolve() if ZSHRC.is_symlink() else ZSHRC).write_text(new)
 
 
 def profile_cmd(args):
@@ -1305,7 +1380,18 @@ def profile_add(args, reg):
     if a.auth == "bedrock" and (not a.region or bool(a.aws_profile) == bool(a.keychain)):
         print("bedrock needs --region and exactly one of --aws-profile or --keychain (a bearer token's Keychain service)", file=sys.stderr)
         return 1
+    for field in ("region", "aws_profile", "keychain", "dir"):
+        v = getattr(a, field)
+        if v is not None and (not SAFE_ARG.fullmatch(v.replace("~", "", 1)) or v.startswith("-")):
+            print(f"--{field.replace('_', '-')}: only letters, digits and . _ @ : / + - are allowed", file=sys.stderr)
+            return 1
     d = Path(a.dir).expanduser() if a.dir else HOME / f".claude-{re.sub(r'^cc-', '', a.name)}"
+    if zshrc_problem():
+        print(zshrc_problem(), file=sys.stderr)
+        return 1
+    if any(d.resolve() == pd.resolve() for _, pd in profiles()):
+        print(f"{short(d)} is already another profile's config dir", file=sys.stderr)
+        return 1
     if d.exists() and any(d.iterdir()):
         print(f"{short(str(d))} already exists and isn't empty; pass --dir to choose another", file=sys.stderr)
         return 1
@@ -1497,6 +1583,40 @@ def onboard(answers=None):
     profile_check(name)
     print(f"\nOpen a new terminal (or `source ~/.zshrc`) and run `{name}`.")
     return 0
+
+
+SAFE_ARG = re.compile(r"[A-Za-z0-9_.@:/+-]+")
+
+
+def can_resume(k):
+    """Profiles that see the owner's bucket for k: the owner and every linked profile."""
+    ls = link_states(k)
+    return [owner_name()] + [n for n in names() if ls.get(n) == "linked"]
+
+
+def backup_settings(name, f):
+    """Copy a profile's settings.json aside before changing it; keep the newest 10 per profile."""
+    if not f.is_file():
+        return None
+    BACKUPS.mkdir(exist_ok=True)
+    stamp = time.strftime("%Y%m%d-%H%M%S") + f"-{time.time_ns() % 1_000_000:06d}"
+    dest = BACKUPS / f"settings-{name}-{stamp}.json"
+    shutil.copy2(f, dest)
+    mine = re.compile(re.escape(f"settings-{name}-") + r"\d{8}-\d{6}(?:-\d{6})?\.json")  # exact name: cc never prunes cc-enterprise
+    for old in sorted(p for p in BACKUPS.iterdir() if mine.fullmatch(p.name))[:-10]:
+        old.unlink()
+    return dest
+
+
+def write_json_atomic(f, data):
+    target = f.resolve() if f.is_symlink() else f  # keep a symlinked settings.json a symlink
+    text = data if isinstance(data, str) else json.dumps(data, indent=2) + "\n"
+    tmp = target.with_name(f".{target.name}.cs-tmp")
+    tmp.write_text(text if text.endswith("\n") else text + "\n")
+    if target.is_file():
+        os.chmod(tmp, target.stat().st_mode & 0o777)
+    os.replace(tmp, target)
+
 
 
 def main(argv):
