@@ -218,7 +218,7 @@ with tempfile.TemporaryDirectory() as h:
     env5 = {"CS_NO_OPEN": "1", "TMPDIR": str(home)}
     assert run(home, "browser", env=env5).returncode == 0
     page = (home / "claude-sync.html").read_text()
-    assert page.count("data-prof=") >= 5 and "--n:5" in page and "<select class=prof" in page
+    assert page.count("<option value=\"cc") >= 5 and "<select class=prof" in page and "class=frow" in page
     (home / ".aws").mkdir(exist_ok=True)
     (home / ".aws/config").write_text("[default]\nregion = us-west-2\n[sso-session odev]\nsso_region = us-east-1\n[profile risk-x]\nregion = eu-west-1\n")
     r = subprocess.run([sys.executable, "-c", "import cs; print(sorted(cs.aws_profiles().items()))"], cwd=CS.parent, capture_output=True, text=True, env={**os.environ, "HOME": str(home)})
@@ -270,8 +270,8 @@ with tempfile.TemporaryDirectory() as h3:
     r = run(Path(h3), "browser", env={"CS_NO_OPEN": "1", "TMPDIR": h3})
     page = (Path(h3) / "claude-sync.html").read_text()
     for title in re.findall(r"^## (.+)$", (CS.parent / "HELP.md").read_text(), re.M):
-        assert f"<h3>{title}</h3>" in page, title
-    assert 'id=help' in page and '<a href="#help">Help</a>' in page and "<code>csr 98ae</code>" in page
+        assert f"<h2>{title}</h2>" in page, title
+    assert 'id=view-help' in page and 'href="#help" data-view=help' in page and 'id=help ' not in page and "<code>csr 98ae</code>" in page
 
 # ---- regression tests for the independent review (each reproduced a real bug before the fix)
 with tempfile.TemporaryDirectory() as h2:

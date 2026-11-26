@@ -33,6 +33,10 @@ claude-sync lets any profile resume another profile's sessions by linking a fold
 - Light and dark mode.
 - Vocabulary (see GLOSSARY.md): Profile, Session, Project bucket, Linked folder, Split folder, Owner profile, Memory, Resume.
 
+## Brand Commitments
+
+- **Visual standard (chosen 2026-11-26):** the category standard for developer tools, executed straight, at the craft level of the Vercel dashboard. That means a quiet monochrome palette, hairline borders, black primary actions, colour only for status, a header with a tab bar, and dense tables. The user tried two themed worlds (Key Rack, then a re-roll) and rejected both. Don't reintroduce a themed look unless they ask.
+
 ## Evidence on Hand
 
 Real local data only: session transcripts (first prompt, mtime, cwd), memory files, `settings.json`, `installed_plugins.json`, skills dirs, and `.claude.json` MCP server names. No sample or invented data.

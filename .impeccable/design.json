@@ -1,743 +1,776 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-11-25T05:38:15+00:00",
+  "generatedAt": "2026-11-26T00:42:07+00:00",
   "title": "Design System: claude-sync",
   "extensions": {
     "colorMeta": {
-      "rail": {
-        "role": "primary",
-        "displayName": "Mahogany Rail",
-        "canonical": "#3A1E1A",
-        "tonalRamp": [
-          "oklch(15% 0.045 29.0)",
-          "oklch(25% 0.045 29.0)",
-          "oklch(37% 0.045 29.0)",
-          "oklch(50% 0.045 29.0)",
-          "oklch(62% 0.045 29.0)",
-          "oklch(74% 0.045 29.0)",
-          "oklch(85% 0.045 29.0)",
-          "oklch(95% 0.045 29.0)"
-        ]
-      },
-      "rail-deep": {
-        "role": "primary",
-        "displayName": "Deep Mahogany",
-        "canonical": "#2A1512",
-        "tonalRamp": [
-          "oklch(15% 0.035 28.9)",
-          "oklch(25% 0.035 28.9)",
-          "oklch(37% 0.035 28.9)",
-          "oklch(50% 0.035 28.9)",
-          "oklch(62% 0.035 28.9)",
-          "oklch(74% 0.035 28.9)",
-          "oklch(85% 0.035 28.9)",
-          "oklch(95% 0.035 28.9)"
-        ]
-      },
-      "rail-ink": {
-        "role": "primary",
-        "displayName": "Rail Ink",
-        "canonical": "#E6D6BA",
-        "tonalRamp": [
-          "oklch(15% 0.041 81.7)",
-          "oklch(25% 0.041 81.7)",
-          "oklch(37% 0.041 81.7)",
-          "oklch(50% 0.041 81.7)",
-          "oklch(62% 0.041 81.7)",
-          "oklch(74% 0.041 81.7)",
-          "oklch(85% 0.041 81.7)",
-          "oklch(95% 0.041 81.7)"
-        ]
-      },
-      "rail-muted": {
-        "role": "primary",
-        "displayName": "Rail Pencil",
-        "canonical": "#C4AE8C",
-        "tonalRamp": [
-          "oklch(15% 0.053 78.6)",
-          "oklch(25% 0.053 78.6)",
-          "oklch(37% 0.053 78.6)",
-          "oklch(50% 0.053 78.6)",
-          "oklch(62% 0.053 78.6)",
-          "oklch(74% 0.053 78.6)",
-          "oklch(85% 0.053 78.6)",
-          "oklch(95% 0.053 78.6)"
-        ]
-      },
-      "brass": {
-        "role": "primary",
-        "displayName": "Concierge Brass",
-        "canonical": "#B8893B",
-        "tonalRamp": [
-          "oklch(15% 0.110 77.3)",
-          "oklch(25% 0.110 77.3)",
-          "oklch(37% 0.110 77.3)",
-          "oklch(50% 0.110 77.3)",
-          "oklch(62% 0.110 77.3)",
-          "oklch(74% 0.110 77.3)",
-          "oklch(85% 0.110 77.3)",
-          "oklch(95% 0.110 77.3)"
-        ]
-      },
-      "brass-hi": {
-        "role": "primary",
-        "displayName": "Brass Highlight",
-        "canonical": "#D3A757",
-        "tonalRamp": [
-          "oklch(15% 0.111 80.7)",
-          "oklch(25% 0.111 80.7)",
-          "oklch(37% 0.111 80.7)",
-          "oklch(50% 0.111 80.7)",
-          "oklch(62% 0.111 80.7)",
-          "oklch(74% 0.111 80.7)",
-          "oklch(85% 0.111 80.7)",
-          "oklch(95% 0.111 80.7)"
-        ]
-      },
-      "brass-lo": {
-        "role": "primary",
-        "displayName": "Brass Shadow",
-        "canonical": "#8E6A2C",
-        "tonalRamp": [
-          "oklch(15% 0.091 78.3)",
-          "oklch(25% 0.091 78.3)",
-          "oklch(37% 0.091 78.3)",
-          "oklch(50% 0.091 78.3)",
-          "oklch(62% 0.091 78.3)",
-          "oklch(74% 0.091 78.3)",
-          "oklch(85% 0.091 78.3)",
-          "oklch(95% 0.091 78.3)"
-        ]
-      },
-      "plate-ink": {
-        "role": "primary",
-        "displayName": "Engraving Ink",
-        "canonical": "#2A1512",
-        "tonalRamp": [
-          "oklch(15% 0.035 28.9)",
-          "oklch(25% 0.035 28.9)",
-          "oklch(37% 0.035 28.9)",
-          "oklch(50% 0.035 28.9)",
-          "oklch(62% 0.035 28.9)",
-          "oklch(74% 0.035 28.9)",
-          "oklch(85% 0.035 28.9)",
-          "oklch(95% 0.035 28.9)"
-        ]
-      },
-      "baize": {
-        "role": "secondary",
-        "displayName": "Billiard Baize",
-        "canonical": "#244A3B",
-        "tonalRamp": [
-          "oklch(15% 0.051 166.0)",
-          "oklch(25% 0.051 166.0)",
-          "oklch(37% 0.051 166.0)",
-          "oklch(50% 0.051 166.0)",
-          "oklch(62% 0.051 166.0)",
-          "oklch(74% 0.051 166.0)",
-          "oklch(85% 0.051 166.0)",
-          "oklch(95% 0.051 166.0)"
-        ]
-      },
-      "baize-hi": {
-        "role": "secondary",
-        "displayName": "Lit Baize",
-        "canonical": "#2F5D4A",
-        "tonalRamp": [
-          "oklch(15% 0.060 165.0)",
-          "oklch(25% 0.060 165.0)",
-          "oklch(37% 0.060 165.0)",
-          "oklch(50% 0.060 165.0)",
-          "oklch(62% 0.060 165.0)",
-          "oklch(74% 0.060 165.0)",
-          "oklch(85% 0.060 165.0)",
-          "oklch(95% 0.060 165.0)"
-        ]
-      },
-      "slip": {
-        "role": "secondary",
-        "displayName": "Cream Slip",
-        "canonical": "#F1E4CC",
-        "tonalRamp": [
-          "oklch(15% 0.035 82.9)",
-          "oklch(25% 0.035 82.9)",
-          "oklch(37% 0.035 82.9)",
-          "oklch(50% 0.035 82.9)",
-          "oklch(62% 0.035 82.9)",
-          "oklch(74% 0.035 82.9)",
-          "oklch(85% 0.035 82.9)",
-          "oklch(95% 0.035 82.9)"
-        ]
-      },
-      "slip-2": {
-        "role": "secondary",
-        "displayName": "Under Slip",
-        "canonical": "#E0D0B2",
-        "tonalRamp": [
-          "oklch(15% 0.044 83.2)",
-          "oklch(25% 0.044 83.2)",
-          "oklch(37% 0.044 83.2)",
-          "oklch(50% 0.044 83.2)",
-          "oklch(62% 0.044 83.2)",
-          "oklch(74% 0.044 83.2)",
-          "oklch(85% 0.044 83.2)",
-          "oklch(95% 0.044 83.2)"
-        ]
-      },
-      "amber": {
-        "role": "tertiary",
-        "displayName": "Split Amber",
-        "canonical": "#D69A2D",
-        "tonalRamp": [
-          "oklch(15% 0.120 77.4)",
-          "oklch(25% 0.120 77.4)",
-          "oklch(37% 0.120 77.4)",
-          "oklch(50% 0.120 77.4)",
-          "oklch(62% 0.120 77.4)",
-          "oklch(74% 0.120 77.4)",
-          "oklch(85% 0.120 77.4)",
-          "oklch(95% 0.120 77.4)"
-        ]
-      },
-      "red": {
-        "role": "tertiary",
-        "displayName": "Broken Red",
-        "canonical": "#A8352A",
-        "tonalRamp": [
-          "oklch(15% 0.120 29.1)",
-          "oklch(25% 0.120 29.1)",
-          "oklch(37% 0.120 29.1)",
-          "oklch(50% 0.120 29.1)",
-          "oklch(62% 0.120 29.1)",
-          "oklch(74% 0.120 29.1)",
-          "oklch(85% 0.120 29.1)",
-          "oklch(95% 0.120 29.1)"
-        ]
-      },
-      "green-ink": {
-        "role": "secondary",
-        "displayName": "Same Green",
-        "canonical": "#1F5A43",
-        "tonalRamp": [
-          "oklch(15% 0.073 164.2)",
-          "oklch(25% 0.073 164.2)",
-          "oklch(37% 0.073 164.2)",
-          "oklch(50% 0.073 164.2)",
-          "oklch(62% 0.073 164.2)",
-          "oklch(74% 0.073 164.2)",
-          "oklch(85% 0.073 164.2)",
-          "oklch(95% 0.073 164.2)"
-        ]
-      },
-      "ground": {
+      "canvas": {
         "role": "neutral",
-        "displayName": "Porcelain Ground",
-        "canonical": "#ECEEEB",
+        "displayName": "Canvas",
+        "canonical": "#FAFAFA",
         "tonalRamp": [
-          "oklch(15% 0.005 134.9)",
-          "oklch(25% 0.005 134.9)",
-          "oklch(37% 0.005 134.9)",
-          "oklch(50% 0.005 134.9)",
-          "oklch(62% 0.005 134.9)",
-          "oklch(74% 0.005 134.9)",
-          "oklch(85% 0.005 134.9)",
-          "oklch(95% 0.005 134.9)"
+          "#0B0B0B",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#A5A5A5",
+          "#C9C9C9",
+          "#EEEEEE"
         ]
       },
-      "panel": {
+      "surface": {
         "role": "neutral",
-        "displayName": "Panel White",
+        "displayName": "Surface White",
         "canonical": "#FFFFFF",
         "tonalRamp": [
-          "oklch(15% 0.000 89.9)",
-          "oklch(25% 0.000 89.9)",
-          "oklch(37% 0.000 89.9)",
-          "oklch(50% 0.000 89.9)",
-          "oklch(62% 0.000 89.9)",
-          "oklch(74% 0.000 89.9)",
-          "oklch(85% 0.000 89.9)",
-          "oklch(95% 0.000 89.9)"
+          "#0B0B0B",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#A5A5A5",
+          "#C9C9C9",
+          "#EEEEEE"
+        ]
+      },
+      "hover": {
+        "role": "neutral",
+        "displayName": "Hover Grey",
+        "canonical": "#F5F5F5",
+        "tonalRamp": [
+          "#0B0B0B",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#A5A5A5",
+          "#C9C9C9",
+          "#EEEEEE"
         ]
       },
       "line": {
         "role": "neutral",
-        "displayName": "Ledger Line",
-        "canonical": "#D8D4CD",
+        "displayName": "Hairline",
+        "canonical": "#EAEAEA",
         "tonalRamp": [
-          "oklch(15% 0.011 81.8)",
-          "oklch(25% 0.011 81.8)",
-          "oklch(37% 0.011 81.8)",
-          "oklch(50% 0.011 81.8)",
-          "oklch(62% 0.011 81.8)",
-          "oklch(74% 0.011 81.8)",
-          "oklch(85% 0.011 81.8)",
-          "oklch(95% 0.011 81.8)"
+          "#0B0B0B",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#A5A5A5",
+          "#C9C9C9",
+          "#EEEEEE"
         ]
       },
-      "line-soft": {
+      "line-strong": {
         "role": "neutral",
-        "displayName": "Soft Ledger Line",
-        "canonical": "#E9E6E1",
+        "displayName": "Hairline Strong",
+        "canonical": "#D4D4D4",
         "tonalRamp": [
-          "oklch(15% 0.007 80.7)",
-          "oklch(25% 0.007 80.7)",
-          "oklch(37% 0.007 80.7)",
-          "oklch(50% 0.007 80.7)",
-          "oklch(62% 0.007 80.7)",
-          "oklch(74% 0.007 80.7)",
-          "oklch(85% 0.007 80.7)",
-          "oklch(95% 0.007 80.7)"
+          "#0B0B0B",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#A5A5A5",
+          "#C9C9C9",
+          "#EEEEEE"
         ]
       },
       "ink": {
         "role": "neutral",
-        "displayName": "Desk Ink",
-        "canonical": "#1C1A18",
+        "displayName": "Ink",
+        "canonical": "#171717",
         "tonalRamp": [
-          "oklch(15% 0.005 67.6)",
-          "oklch(25% 0.005 67.6)",
-          "oklch(37% 0.005 67.6)",
-          "oklch(50% 0.005 67.6)",
-          "oklch(62% 0.005 67.6)",
-          "oklch(74% 0.005 67.6)",
-          "oklch(85% 0.005 67.6)",
-          "oklch(95% 0.005 67.6)"
+          "#0B0B0B",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#A5A5A5",
+          "#C9C9C9",
+          "#EEEEEE"
         ]
       },
       "muted": {
         "role": "neutral",
-        "displayName": "Pencil",
-        "canonical": "#625B54",
+        "displayName": "Muted",
+        "canonical": "#666666",
         "tonalRamp": [
-          "oklch(15% 0.014 67.5)",
-          "oklch(25% 0.014 67.5)",
-          "oklch(37% 0.014 67.5)",
-          "oklch(50% 0.014 67.5)",
-          "oklch(62% 0.014 67.5)",
-          "oklch(74% 0.014 67.5)",
-          "oklch(85% 0.014 67.5)",
-          "oklch(95% 0.014 67.5)"
+          "#0B0B0B",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#A5A5A5",
+          "#C9C9C9",
+          "#EEEEEE"
         ]
       },
-      "sel": {
+      "faint": {
         "role": "neutral",
-        "displayName": "Selection Linen",
-        "canonical": "#F4ECDC",
+        "displayName": "Faint",
+        "canonical": "#737373",
         "tonalRamp": [
-          "oklch(15% 0.023 84.6)",
-          "oklch(25% 0.023 84.6)",
-          "oklch(37% 0.023 84.6)",
-          "oklch(50% 0.023 84.6)",
-          "oklch(62% 0.023 84.6)",
-          "oklch(74% 0.023 84.6)",
-          "oklch(85% 0.023 84.6)",
-          "oklch(95% 0.023 84.6)"
+          "#0B0B0B",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#A5A5A5",
+          "#C9C9C9",
+          "#EEEEEE"
         ]
       },
       "code": {
         "role": "neutral",
-        "displayName": "Code Paper",
-        "canonical": "#F3F0EA",
+        "displayName": "Code Well",
+        "canonical": "#F5F5F5",
         "tonalRamp": [
-          "oklch(15% 0.009 84.6)",
-          "oklch(25% 0.009 84.6)",
-          "oklch(37% 0.009 84.6)",
-          "oklch(50% 0.009 84.6)",
-          "oklch(62% 0.009 84.6)",
-          "oklch(74% 0.009 84.6)",
-          "oklch(85% 0.009 84.6)",
-          "oklch(95% 0.009 84.6)"
+          "#0B0B0B",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#A5A5A5",
+          "#C9C9C9",
+          "#EEEEEE"
         ]
       },
-      "ground-dark": {
-        "role": "neutral",
-        "displayName": "Porcelain Ground (dark)",
-        "canonical": "#15110F",
+      "accent": {
+        "role": "primary",
+        "displayName": "Focus Blue",
+        "canonical": "#006BFF",
         "tonalRamp": [
-          "oklch(15% 0.008 48.3)",
-          "oklch(25% 0.008 48.3)",
-          "oklch(37% 0.008 48.3)",
-          "oklch(50% 0.008 48.3)",
-          "oklch(62% 0.008 48.3)",
-          "oklch(74% 0.008 48.3)",
-          "oklch(85% 0.008 48.3)",
-          "oklch(95% 0.008 48.3)"
+          "#000925",
+          "#002058",
+          "#053B8F",
+          "#0156D0",
+          "#297AFE",
+          "#70A5FC",
+          "#ABCBFE",
+          "#E6EFFF"
         ]
       },
-      "panel-dark": {
-        "role": "neutral",
-        "displayName": "Panel White (dark)",
-        "canonical": "#1E1916",
+      "accent-soft": {
+        "role": "primary",
+        "displayName": "Focus Blue Wash",
+        "canonical": "color-mix(in srgb, #006BFF 10%, transparent)",
         "tonalRamp": [
-          "oklch(15% 0.010 52.9)",
-          "oklch(25% 0.010 52.9)",
-          "oklch(37% 0.010 52.9)",
-          "oklch(50% 0.010 52.9)",
-          "oklch(62% 0.010 52.9)",
-          "oklch(74% 0.010 52.9)",
-          "oklch(85% 0.010 52.9)",
-          "oklch(95% 0.010 52.9)"
+          "#000925",
+          "#002058",
+          "#053B8F",
+          "#0156D0",
+          "#297AFE",
+          "#70A5FC",
+          "#ABCBFE",
+          "#E6EFFF"
         ]
+      },
+      "green": {
+        "role": "secondary",
+        "displayName": "Linked Green",
+        "canonical": "#0B6E2F",
+        "tonalRamp": [
+          "#001003",
+          "#012E0F",
+          "#035020",
+          "#177435",
+          "#419756",
+          "#66BB78",
+          "#8BE19B",
+          "#C9FED1"
+        ]
+      },
+      "amber": {
+        "role": "secondary",
+        "displayName": "Split Amber",
+        "canonical": "#925700",
+        "tonalRamp": [
+          "#140800",
+          "#381E00",
+          "#5F3701",
+          "#8A5203",
+          "#B0732C",
+          "#D59652",
+          "#FCBA76",
+          "#FFEBD8"
+        ]
+      },
+      "red": {
+        "role": "secondary",
+        "displayName": "Broken Red",
+        "canonical": "#D93036",
+        "tonalRamp": [
+          "#1E0001",
+          "#4C0107",
+          "#7F0412",
+          "#B60D20",
+          "#E33B3E",
+          "#FC756F",
+          "#FFB3AC",
+          "#FEE9E7"
+        ]
+      },
+      "grey": {
+        "role": "secondary",
+        "displayName": "Single Grey",
+        "canonical": "#8F8F8F",
+        "tonalRamp": [
+          "#0B0B0B",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#A5A5A5",
+          "#C9C9C9",
+          "#EEEEEE"
+        ]
+      },
+      "primary": {
+        "role": "primary",
+        "displayName": "Console Ink",
+        "canonical": "#171717",
+        "tonalRamp": [
+          "#0B0B0B",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#A5A5A5",
+          "#C9C9C9",
+          "#EEEEEE"
+        ]
+      },
+      "on-primary": {
+        "role": "primary",
+        "displayName": "On Ink",
+        "canonical": "#FFFFFF",
+        "tonalRamp": [
+          "#0B0B0B",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#A5A5A5",
+          "#C9C9C9",
+          "#EEEEEE"
+        ]
+      },
+      "canvas-dark": {
+        "role": "neutral",
+        "displayName": "Canvas (dark)",
+        "canonical": "#0A0A0A",
+        "tonalRamp": [
+          "#0B0B0B",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#A5A5A5",
+          "#C9C9C9",
+          "#EEEEEE"
+        ],
+        "mode": "dark",
+        "pairsWith": "canvas"
+      },
+      "surface-dark": {
+        "role": "neutral",
+        "displayName": "Surface White (dark)",
+        "canonical": "#111111",
+        "tonalRamp": [
+          "#0B0B0B",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#A5A5A5",
+          "#C9C9C9",
+          "#EEEEEE"
+        ],
+        "mode": "dark",
+        "pairsWith": "surface"
+      },
+      "hover-dark": {
+        "role": "neutral",
+        "displayName": "Hover Grey (dark)",
+        "canonical": "#1A1A1A",
+        "tonalRamp": [
+          "#0B0B0B",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#A5A5A5",
+          "#C9C9C9",
+          "#EEEEEE"
+        ],
+        "mode": "dark",
+        "pairsWith": "hover"
       },
       "line-dark": {
         "role": "neutral",
-        "displayName": "Ledger Line (dark)",
-        "canonical": "#3A302A",
+        "displayName": "Hairline (dark)",
+        "canonical": "#262626",
         "tonalRamp": [
-          "oklch(15% 0.018 52.8)",
-          "oklch(25% 0.018 52.8)",
-          "oklch(37% 0.018 52.8)",
-          "oklch(50% 0.018 52.8)",
-          "oklch(62% 0.018 52.8)",
-          "oklch(74% 0.018 52.8)",
-          "oklch(85% 0.018 52.8)",
-          "oklch(95% 0.018 52.8)"
-        ]
+          "#0B0B0B",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#A5A5A5",
+          "#C9C9C9",
+          "#EEEEEE"
+        ],
+        "mode": "dark",
+        "pairsWith": "line"
       },
-      "line-soft-dark": {
+      "line-strong-dark": {
         "role": "neutral",
-        "displayName": "Soft Ledger Line (dark)",
-        "canonical": "#2B231F",
+        "displayName": "Hairline Strong (dark)",
+        "canonical": "#3A3A3A",
         "tonalRamp": [
-          "oklch(15% 0.014 48.2)",
-          "oklch(25% 0.014 48.2)",
-          "oklch(37% 0.014 48.2)",
-          "oklch(50% 0.014 48.2)",
-          "oklch(62% 0.014 48.2)",
-          "oklch(74% 0.014 48.2)",
-          "oklch(85% 0.014 48.2)",
-          "oklch(95% 0.014 48.2)"
-        ]
+          "#0B0B0B",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#A5A5A5",
+          "#C9C9C9",
+          "#EEEEEE"
+        ],
+        "mode": "dark",
+        "pairsWith": "line-strong"
       },
       "ink-dark": {
         "role": "neutral",
-        "displayName": "Desk Ink (dark)",
-        "canonical": "#ECE6DE",
+        "displayName": "Ink (dark)",
+        "canonical": "#EDEDED",
         "tonalRamp": [
-          "oklch(15% 0.013 75.4)",
-          "oklch(25% 0.013 75.4)",
-          "oklch(37% 0.013 75.4)",
-          "oklch(50% 0.013 75.4)",
-          "oklch(62% 0.013 75.4)",
-          "oklch(74% 0.013 75.4)",
-          "oklch(85% 0.013 75.4)",
-          "oklch(95% 0.013 75.4)"
-        ]
+          "#0B0B0B",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#A5A5A5",
+          "#C9C9C9",
+          "#EEEEEE"
+        ],
+        "mode": "dark",
+        "pairsWith": "ink"
       },
       "muted-dark": {
         "role": "neutral",
-        "displayName": "Pencil (dark)",
-        "canonical": "#AA9F94",
+        "displayName": "Muted (dark)",
+        "canonical": "#A1A1A1",
         "tonalRamp": [
-          "oklch(15% 0.020 67.5)",
-          "oklch(25% 0.020 67.5)",
-          "oklch(37% 0.020 67.5)",
-          "oklch(50% 0.020 67.5)",
-          "oklch(62% 0.020 67.5)",
-          "oklch(74% 0.020 67.5)",
-          "oklch(85% 0.020 67.5)",
-          "oklch(95% 0.020 67.5)"
-        ]
+          "#0B0B0B",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#A5A5A5",
+          "#C9C9C9",
+          "#EEEEEE"
+        ],
+        "mode": "dark",
+        "pairsWith": "muted"
       },
-      "sel-dark": {
+      "faint-dark": {
         "role": "neutral",
-        "displayName": "Selection Linen (dark)",
-        "canonical": "#2F251D",
+        "displayName": "Faint (dark)",
+        "canonical": "#8A8A8A",
         "tonalRamp": [
-          "oklch(15% 0.021 60.4)",
-          "oklch(25% 0.021 60.4)",
-          "oklch(37% 0.021 60.4)",
-          "oklch(50% 0.021 60.4)",
-          "oklch(62% 0.021 60.4)",
-          "oklch(74% 0.021 60.4)",
-          "oklch(85% 0.021 60.4)",
-          "oklch(95% 0.021 60.4)"
-        ]
+          "#0B0B0B",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#A5A5A5",
+          "#C9C9C9",
+          "#EEEEEE"
+        ],
+        "mode": "dark",
+        "pairsWith": "faint"
       },
       "code-dark": {
         "role": "neutral",
-        "displayName": "Code Paper (dark)",
-        "canonical": "#28201C",
+        "displayName": "Code Well (dark)",
+        "canonical": "#1A1A1A",
         "tonalRamp": [
-          "oklch(15% 0.014 48.1)",
-          "oklch(25% 0.014 48.1)",
-          "oklch(37% 0.014 48.1)",
-          "oklch(50% 0.014 48.1)",
-          "oklch(62% 0.014 48.1)",
-          "oklch(74% 0.014 48.1)",
-          "oklch(85% 0.014 48.1)",
-          "oklch(95% 0.014 48.1)"
-        ]
+          "#0B0B0B",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#A5A5A5",
+          "#C9C9C9",
+          "#EEEEEE"
+        ],
+        "mode": "dark",
+        "pairsWith": "code"
       },
-      "green-ink-dark": {
-        "role": "secondary",
-        "displayName": "Same Green (dark)",
-        "canonical": "#8FCBAE",
+      "accent-dark": {
+        "role": "primary",
+        "displayName": "Focus Blue (dark)",
+        "canonical": "#3B8EFF",
         "tonalRamp": [
-          "oklch(15% 0.074 163.2)",
-          "oklch(25% 0.074 163.2)",
-          "oklch(37% 0.074 163.2)",
-          "oklch(50% 0.074 163.2)",
-          "oklch(62% 0.074 163.2)",
-          "oklch(74% 0.074 163.2)",
-          "oklch(85% 0.074 163.2)",
-          "oklch(95% 0.074 163.2)"
-        ]
+          "#000A21",
+          "#022350",
+          "#053F85",
+          "#005CC2",
+          "#2B7FEF",
+          "#68A6FE",
+          "#A8CCFF",
+          "#E5EFFF"
+        ],
+        "mode": "dark",
+        "pairsWith": "accent"
+      },
+      "accent-soft-dark": {
+        "role": "primary",
+        "displayName": "Focus Blue Wash (dark)",
+        "canonical": "color-mix(in srgb, #3B8EFF 16%, transparent)",
+        "tonalRamp": [
+          "#000A21",
+          "#022350",
+          "#053F85",
+          "#005CC2",
+          "#2B7FEF",
+          "#68A6FE",
+          "#A8CCFF",
+          "#E5EFFF"
+        ],
+        "mode": "dark",
+        "pairsWith": "accent-soft"
+      },
+      "green-dark": {
+        "role": "secondary",
+        "displayName": "Linked Green (dark)",
+        "canonical": "#3CC46F",
+        "tonalRamp": [
+          "#001004",
+          "#022E13",
+          "#075026",
+          "#11743B",
+          "#029C4E",
+          "#39C26D",
+          "#66E890",
+          "#C8FED5"
+        ],
+        "mode": "dark",
+        "pairsWith": "green"
+      },
+      "amber-dark": {
+        "role": "secondary",
+        "displayName": "Split Amber (dark)",
+        "canonical": "#F5A524",
+        "tonalRamp": [
+          "#130900",
+          "#362000",
+          "#5B3A06",
+          "#855601",
+          "#B17403",
+          "#DE9313",
+          "#FDBB63",
+          "#FFEBD4"
+        ],
+        "mode": "dark",
+        "pairsWith": "amber"
+      },
+      "red-dark": {
+        "role": "secondary",
+        "displayName": "Broken Red (dark)",
+        "canonical": "#FF5A5F",
+        "tonalRamp": [
+          "#1F0002",
+          "#4B020B",
+          "#7E0719",
+          "#B41129",
+          "#E13D47",
+          "#FE7272",
+          "#FEB3AF",
+          "#FFE9E7"
+        ],
+        "mode": "dark",
+        "pairsWith": "red"
+      },
+      "grey-dark": {
+        "role": "secondary",
+        "displayName": "Single Grey (dark)",
+        "canonical": "#7A7A7A",
+        "tonalRamp": [
+          "#0B0B0B",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#A5A5A5",
+          "#C9C9C9",
+          "#EEEEEE"
+        ],
+        "mode": "dark",
+        "pairsWith": "grey"
+      },
+      "primary-dark": {
+        "role": "primary",
+        "displayName": "Console Ink (dark)",
+        "canonical": "#EDEDED",
+        "tonalRamp": [
+          "#0B0B0B",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#A5A5A5",
+          "#C9C9C9",
+          "#EEEEEE"
+        ],
+        "mode": "dark",
+        "pairsWith": "primary"
+      },
+      "on-primary-dark": {
+        "role": "primary",
+        "displayName": "On Ink (dark)",
+        "canonical": "#0A0A0A",
+        "tonalRamp": [
+          "#0B0B0B",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#A5A5A5",
+          "#C9C9C9",
+          "#EEEEEE"
+        ],
+        "mode": "dark",
+        "pairsWith": "on-primary"
       }
     },
     "typographyMeta": {
       "headline": {
-        "displayName": "Headline",
-        "purpose": "Section titles."
+        "displayName": "View Title",
+        "purpose": "The single h1 per view."
       },
       "title": {
         "displayName": "Panel Title",
-        "purpose": "Memory and profile panel title bars."
-      },
-      "search": {
-        "displayName": "Search",
-        "purpose": "Search field, empty-state title, cubby counts."
+        "purpose": "h2 panel titles inside a view."
       },
       "body": {
         "displayName": "Body",
-        "purpose": "Prompts, tables, nav; tabular figures."
+        "purpose": "Row titles (500), cells, controls, tabs; tabular numerals."
       },
-      "meta": {
-        "displayName": "Meta",
-        "purpose": "Copy button, folder path, legend, rail counts, footer."
-      },
-      "plate": {
-        "displayName": "Room Plate",
-        "purpose": "Room names on the rack, mixed case, never uppercased."
+      "body-sm": {
+        "displayName": "Body Small",
+        "purpose": "Paths, times, counts, meta, notes."
       },
       "label": {
-        "displayName": "Engraved Label",
-        "purpose": "Brand, column headers, tags, room numbers, bridge text; uppercase condensed."
+        "displayName": "Label",
+        "purpose": "Badges, count pills, table headers, kbd."
       },
       "mono": {
         "displayName": "Mono",
-        "purpose": "Commands, file names, JSON only."
+        "purpose": "Commands, IDs, table paths (13px), inline code, JSON."
       }
     },
     "shadows": [
       {
-        "name": "rack-lift",
-        "value": "0 10px 24px -14px rgba(42,21,18,.7)",
-        "purpose": "The rack board only."
+        "name": "floating",
+        "value": "0 8px 30px rgba(0,0,0,.18)",
+        "purpose": "Toast and popovers only."
       },
       {
-        "name": "cubby-well",
-        "value": "inset 0 4px 7px rgba(0,0,0,.5)",
-        "purpose": "Recessed cubby interior."
-      },
-      {
-        "name": "cubby-lit",
-        "value": "inset 0 4px 7px rgba(0,0,0,.35), 0 0 0 2px #D3A757",
-        "purpose": "Cubby lit by a hovered or focused session."
-      },
-      {
-        "name": "slip",
-        "value": "0 1px 1px rgba(0,0,0,.35)",
-        "purpose": "Each key slip."
-      },
-      {
-        "name": "brass-plate",
-        "value": "inset 0 0 0 2px #D3A757, 0 1px 2px rgba(0,0,0,.35)",
-        "purpose": "Brand plate."
-      },
-      {
-        "name": "brass-bridge",
-        "value": "inset 0 0 0 1px #D3A757, 0 2px 3px rgba(0,0,0,.4)",
-        "purpose": "Linked bridge across a merged cubby."
-      },
-      {
-        "name": "search-well",
-        "value": "inset 0 1px 2px rgba(42,21,18,.18)",
-        "purpose": "Search field."
+        "name": "focus-halo",
+        "value": "0 0 0 3px var(--accent-soft)",
+        "purpose": "Search field focus, with the border turning ink."
       }
     ],
     "motion": [
       {
-        "name": "ease",
-        "value": "cubic-bezier(.16,1,.3,1)",
-        "purpose": "All transitions (ease-out)."
+        "name": "ease-standard",
+        "value": "cubic-bezier(.2,.8,.2,1)",
+        "purpose": "All transitions."
       },
       {
-        "name": "slip-lift",
-        "value": "transform .26s cubic-bezier(.16,1,.3,1); slips rise 3/5/7px",
-        "purpose": "The one authored motion: a lit cubby's slips lift in sequence."
+        "name": "tab-indicator",
+        "value": "left .22s, width .22s",
+        "purpose": "The single authored motion: the 2px ink indicator sliding between tabs."
       },
       {
-        "name": "state",
-        "value": ".18s",
-        "purpose": "Hover, focus, copy and disclosure feedback."
+        "name": "state-feedback",
+        "value": "0.12s–0.15s",
+        "purpose": "Row hover (0.12s), control border, colour and chevron rotation (0.15s)."
       },
       {
-        "name": "dim",
-        "value": "opacity .22s",
-        "purpose": "Non-matching rooms dim to .32."
+        "name": "copy-confirm",
+        "value": "1.8s",
+        "purpose": "Copied check and toast dwell time."
       },
       {
         "name": "reduced-motion",
-        "value": "prefers-reduced-motion: reduce -> transition: none",
-        "purpose": "Disables all transitions."
+        "value": "transition: none",
+        "purpose": "All transitions off under prefers-reduced-motion."
       }
     ],
     "breakpoints": [
       {
+        "name": "mobile",
+        "value": "760px"
+      },
+      {
+        "name": "settings-stack",
+        "value": "900px"
+      },
+      {
         "name": "compact",
-        "value": "640px",
-        "purpose": "Below: list first, rack after, rows restack, 16px gutters."
-      },
-      {
-        "name": "stack",
-        "value": "900px",
-        "purpose": "Below: one column, compact rack (216px list) above sessions, nav hidden."
-      },
-      {
-        "name": "wide",
-        "value": "1100px",
-        "purpose": "Below: rail counts hidden, profile panels stack."
+        "value": "1100px"
       },
       {
         "name": "container",
-        "value": "1520px",
-        "purpose": "Max content width."
+        "value": "1248px"
+      },
+      {
+        "name": "settings-container",
+        "value": "1400px"
       }
     ]
   },
   "components": [
     {
-      "name": "Copy Button",
+      "name": "Primary Button",
       "kind": "button",
-      "refersTo": "copy-button",
-      "description": "Copies the cd + resume command; turns baize with a check for 1.6s.",
-      "html": "<button class=\"ds-copy\" type=\"button\"><svg viewBox=\"0 0 16 16\" aria-hidden=\"true\"><rect x=\"5.5\" y=\"5.5\" width=\"8\" height=\"8\" rx=\"1.5\"/><path d=\"M10.5 3.5v-.5A1.5 1.5 0 0 0 9 1.5H4A1.5 1.5 0 0 0 2.5 3v5A1.5 1.5 0 0 0 4 9.5h.5\"/></svg>Copy</button> <button class=\"ds-copy done\" type=\"button\"><svg viewBox=\"0 0 16 16\" aria-hidden=\"true\"><path d=\"M3 8.5l3.2 3L13 4.5\"/></svg>Copied</button>",
-      "css": ".ds-copy{display:inline-flex;align-items:center;gap:6px;font:500 12px/1 \"Avenir Next\",\"Avenir\",-apple-system,system-ui,sans-serif;color:#1C1A18;background:#fff;border:1px solid #8E6A2C;border-radius:4px;padding:6px 10px;cursor:pointer;transition:background .18s cubic-bezier(.16,1,.3,1),color .18s cubic-bezier(.16,1,.3,1)} .ds-copy svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round} .ds-copy:hover{background:color-mix(in srgb,#B8893B 18%,#fff)} .ds-copy:active{transform:translateY(1px)} .ds-copy:focus-visible{outline:2px solid #B8893B;outline-offset:2px} .ds-copy.done{background:#2F5D4A;border-color:#244A3B;color:#E5F0E9}"
+      "refersTo": "button-primary",
+      "description": "Ink-filled primary action: Done, Save, Clear search and filters.",
+      "html": "<button class=\"ds-btn-primary\">Save</button>",
+      "css": ":host{--canvas:#FAFAFA;--surface:#FFFFFF;--hover:#F5F5F5;--line:#EAEAEA;--line-strong:#D4D4D4;--ink:#171717;--muted:#666666;--faint:#737373;--code:#F5F5F5;--accent:#006BFF;--accent-soft:color-mix(in srgb,#006BFF 10%,transparent);--green:#0B6E2F;--amber:#925700;--red:#D93036;--grey:#8F8F8F;--primary:#171717;--on-primary:#FFFFFF;--f:-apple-system,'SF Pro Text',BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif;--fm:ui-monospace,'SF Mono',SFMono-Regular,Menlo,monospace;--ease:cubic-bezier(.2,.8,.2,1)} .ds-btn-primary{height:32px;padding:0 12px;border-radius:6px;border:1px solid var(--primary);background:var(--primary);color:var(--on-primary);font:500 14px var(--f);cursor:pointer;transition:opacity .15s var(--ease)}.ds-btn-primary:hover{opacity:.88}.ds-btn-primary:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Hairline-bordered secondary action such as Revert.",
+      "html": "<button class=\"ds-btn\">Revert</button>",
+      "css": ":host{--canvas:#FAFAFA;--surface:#FFFFFF;--hover:#F5F5F5;--line:#EAEAEA;--line-strong:#D4D4D4;--ink:#171717;--muted:#666666;--faint:#737373;--code:#F5F5F5;--accent:#006BFF;--accent-soft:color-mix(in srgb,#006BFF 10%,transparent);--green:#0B6E2F;--amber:#925700;--red:#D93036;--grey:#8F8F8F;--primary:#171717;--on-primary:#FFFFFF;--f:-apple-system,'SF Pro Text',BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif;--fm:ui-monospace,'SF Mono',SFMono-Regular,Menlo,monospace;--ease:cubic-bezier(.2,.8,.2,1)} .ds-btn{height:32px;padding:0 12px;border-radius:6px;border:1px solid var(--line);background:var(--surface);color:var(--ink);font:500 14px var(--f);cursor:pointer;transition:background .15s var(--ease),border-color .15s var(--ease)}.ds-btn:hover{background:var(--hover);border-color:var(--line-strong)}.ds-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}"
     },
     {
       "name": "Search Field",
       "kind": "input",
-      "refersTo": "search-field",
-      "description": "The autofocused rail search; / focuses, Escape clears.",
-      "html": "<div class=\"ds-rail\"><label class=\"ds-find\"><svg viewBox=\"0 0 16 16\" aria-hidden=\"true\"><circle cx=\"7\" cy=\"7\" r=\"4.5\"/><path d=\"M10.5 10.5L14 14\"/></svg><input type=\"search\" placeholder=\"Search folder, first prompt or session ID\"><kbd>/</kbd></label></div>",
-      "css": ".ds-rail{background:#3A1E1A;border-bottom:3px solid #B8893B;padding:14px 32px} .ds-find{position:relative;display:block;max-width:640px} .ds-find svg{position:absolute;left:14px;top:50%;transform:translateY(-50%);width:16px;height:16px;fill:none;stroke:#7C6F60;stroke-width:1.5} .ds-find input{width:100%;box-sizing:border-box;height:44px;border-radius:5px;border:1px solid #8E6A2C;background:#FAF8F4;color:#1C1A18;font:16px \"Avenir Next\",\"Avenir\",-apple-system,system-ui,sans-serif;padding:0 44px 0 40px;box-shadow:inset 0 1px 2px rgba(42,21,18,.18)} .ds-find input::placeholder{color:#7C6F60} .ds-find input:focus-visible{outline:2px solid #B8893B;outline-offset:2px} .ds-find kbd{position:absolute;right:10px;top:50%;transform:translateY(-50%);font:12px ui-monospace,\"SF Mono\",Menlo,monospace;color:#7C6F60;border:1px solid #CFC3B0;border-radius:4px;padding:1px 6px;background:#fff} .ds-find input:focus+kbd{display:none}"
+      "refersTo": "input-search",
+      "description": "32px global search with icon and / key hint; ink border plus accent-soft halo on focus.",
+      "html": "<label class=\"ds-find\"><svg viewBox=\"0 0 16 16\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\"><circle cx=\"7\" cy=\"7\" r=\"4.5\"/><path d=\"M10.5 10.5L14 14\"/></svg><input type=\"search\" placeholder=\"Search sessions by folder, prompt or ID\"><kbd>/</kbd></label>",
+      "css": ":host{--canvas:#FAFAFA;--surface:#FFFFFF;--hover:#F5F5F5;--line:#EAEAEA;--line-strong:#D4D4D4;--ink:#171717;--muted:#666666;--faint:#737373;--code:#F5F5F5;--accent:#006BFF;--accent-soft:color-mix(in srgb,#006BFF 10%,transparent);--green:#0B6E2F;--amber:#925700;--red:#D93036;--grey:#8F8F8F;--primary:#171717;--on-primary:#FFFFFF;--f:-apple-system,'SF Pro Text',BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif;--fm:ui-monospace,'SF Mono',SFMono-Regular,Menlo,monospace;--ease:cubic-bezier(.2,.8,.2,1)} .ds-find{position:relative;display:block;width:420px;font:14px var(--f)}.ds-find svg{position:absolute;left:10px;top:50%;transform:translateY(-50%);color:var(--faint)}.ds-find input{width:100%;box-sizing:border-box;height:32px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--ink);padding:0 36px 0 34px;font:14px var(--f);caret-color:var(--accent);transition:border-color .15s var(--ease),box-shadow .15s var(--ease)}.ds-find input::placeholder{color:var(--faint)}.ds-find input:hover{border-color:var(--line-strong)}.ds-find input:focus{outline:none;border-color:var(--ink);box-shadow:0 0 0 3px var(--accent-soft)}.ds-find kbd{position:absolute;right:8px;top:50%;transform:translateY(-50%);font:12px var(--fm);color:var(--muted);border:1px solid var(--line);border-radius:4px;padding:0 5px;background:var(--canvas);line-height:18px}.ds-find input:focus+kbd{display:none}"
     },
     {
-      "name": "Profile Segmented Control",
+      "name": "Tab Bar",
       "kind": "nav",
-      "refersTo": "segmented-control",
-      "description": "All / cc / enterprise filter; pressed segment is mahogany.",
-      "html": "<div class=\"ds-seg\" role=\"group\"><button aria-pressed=\"true\">All</button><button aria-pressed=\"false\">cc</button><button aria-pressed=\"false\">enterprise</button></div>",
-      "css": ".ds-seg{display:inline-flex;border:1px solid #D8D4CD;border-radius:5px;overflow:hidden;background:#fff} .ds-seg button{font:14px \"Avenir Next\",\"Avenir\",-apple-system,system-ui,sans-serif;color:#1C1A18;background:none;border:0;border-right:1px solid #D8D4CD;padding:6px 14px;cursor:pointer} .ds-seg button:last-child{border-right:0} .ds-seg button[aria-pressed=true]{background:#3A1E1A;color:#E6D6BA} .ds-seg button:not([aria-pressed=true]):hover{background:#F4ECDC} .ds-seg button:focus-visible{outline:2px solid #B8893B;outline-offset:-2px}"
+      "refersTo": "tab",
+      "description": "View tabs with count pills and a single 2px ink indicator under the active tab.",
+      "html": "<nav class=\"ds-tabs\"><a class=\"ds-tab\" aria-current=\"page\" href=\"#\">Sessions<span class=\"ds-n\">162</span></a><a class=\"ds-tab\" href=\"#\">Folders<span class=\"ds-n\">29</span></a><a class=\"ds-tab\" href=\"#\">Memory<span class=\"ds-n ds-warn\">3</span></a><a class=\"ds-tab\" href=\"#\">Help</a></nav>",
+      "css": ":host{--canvas:#FAFAFA;--surface:#FFFFFF;--hover:#F5F5F5;--line:#EAEAEA;--line-strong:#D4D4D4;--ink:#171717;--muted:#666666;--faint:#737373;--code:#F5F5F5;--accent:#006BFF;--accent-soft:color-mix(in srgb,#006BFF 10%,transparent);--green:#0B6E2F;--amber:#925700;--red:#D93036;--grey:#8F8F8F;--primary:#171717;--on-primary:#FFFFFF;--f:-apple-system,'SF Pro Text',BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif;--fm:ui-monospace,'SF Mono',SFMono-Regular,Menlo,monospace;--ease:cubic-bezier(.2,.8,.2,1)} .ds-tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);background:var(--surface);padding:0 14px;font:14px var(--f)}.ds-tab{position:relative;display:inline-flex;align-items:center;gap:6px;padding:6px 10px 12px;color:var(--muted);text-decoration:none;border-radius:6px;transition:color .12s var(--ease)}.ds-tab:hover{color:var(--ink)}.ds-tab:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}.ds-tab[aria-current=page]{color:var(--ink)}.ds-tab[aria-current=page]::after{content:'';position:absolute;left:10px;right:10px;bottom:-1px;height:2px;background:var(--ink);border-radius:1px}.ds-n{font-size:12px;color:var(--muted);background:var(--hover);border-radius:999px;padding:0 7px;line-height:18px}.ds-n.ds-warn{color:var(--amber);background:color-mix(in srgb,var(--amber) 14%,transparent)}"
     },
     {
-      "name": "Profile Tags",
+      "name": "Status Badges",
       "kind": "chip",
-      "refersTo": "profile-tag-cc",
-      "description": "Owning profile on every session: outlined cc, mahogany enterprise, baize linked.",
-      "html": "<span class=\"ds-tag cc\">cc</span> <span class=\"ds-tag ent\">enterprise</span> <span class=\"ds-tag both\">linked</span>",
-      "css": ".ds-tag{display:inline-block;font:600 12px/1 \"Avenir Next Condensed\",\"Avenir Next\",\"Arial Narrow\",sans-serif;letter-spacing:.12em;text-transform:uppercase;padding:5px 7px;border-radius:3px} .ds-tag.cc{color:#3A1E1A;box-shadow:inset 0 0 0 1px #8E6A2C} .ds-tag.ent{background:#3A1E1A;color:#EAD7B3} .ds-tag.both{background:#2F5D4A;color:#E5F0E9}"
+      "refersTo": "badge",
+      "description": "Neutral profile badge, green Linked variant, amber size warning, and dot-plus-label status.",
+      "html": "<div class=\"ds-row\"><span class=\"ds-badge\">cc</span><span class=\"ds-badge ds-linked\">Linked</span><span class=\"ds-badge ds-big\">36 MB</span><span class=\"ds-st\"><span class=\"ds-dot ds-d-linked\"></span>Linked</span><span class=\"ds-st\"><span class=\"ds-dot ds-d-split\"></span>Split</span><span class=\"ds-st\"><span class=\"ds-dot ds-d-broken\"></span>Link broken</span><span class=\"ds-st\"><span class=\"ds-dot\"></span>One profile</span></div>",
+      "css": ":host{--canvas:#FAFAFA;--surface:#FFFFFF;--hover:#F5F5F5;--line:#EAEAEA;--line-strong:#D4D4D4;--ink:#171717;--muted:#666666;--faint:#737373;--code:#F5F5F5;--accent:#006BFF;--accent-soft:color-mix(in srgb,#006BFF 10%,transparent);--green:#0B6E2F;--amber:#925700;--red:#D93036;--grey:#8F8F8F;--primary:#171717;--on-primary:#FFFFFF;--f:-apple-system,'SF Pro Text',BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif;--fm:ui-monospace,'SF Mono',SFMono-Regular,Menlo,monospace;--ease:cubic-bezier(.2,.8,.2,1)} .ds-row{display:flex;gap:12px;align-items:center;flex-wrap:wrap;font:14px var(--f);color:var(--ink)}.ds-badge{display:inline-flex;align-items:center;height:22px;padding:0 8px;border-radius:999px;font-size:12px;font-weight:500;background:var(--hover);color:var(--ink);border:1px solid var(--line)}.ds-linked{color:var(--green);background:color-mix(in srgb,var(--green) 9%,transparent);border-color:color-mix(in srgb,var(--green) 25%,transparent)}.ds-big{color:var(--amber);background:color-mix(in srgb,var(--amber) 9%,transparent);border-color:color-mix(in srgb,var(--amber) 28%,transparent);height:20px;padding:0 7px}.ds-st{display:inline-flex;align-items:center;gap:8px}.ds-dot{width:8px;height:8px;border-radius:50%;background:var(--grey)}.ds-d-linked{background:var(--green)}.ds-d-split{background:var(--amber)}.ds-d-broken{background:var(--red)}"
     },
     {
-      "name": "Command Line",
-      "kind": "custom",
-      "refersTo": "command-chip",
-      "description": "Fixed-width mono command chip so Copy buttons align in one column.",
-      "html": "<div class=\"ds-cmd\"><code>cc --resume 00000000-0000-0000-0000-000000000000</code><button type=\"button\">Copy</button></div>",
-      "css": ".ds-cmd{display:flex;align-items:center;gap:8px} .ds-cmd code{width:calc(59ch + 12px);min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font:12px ui-monospace,\"SF Mono\",Menlo,monospace;color:#625B54;background:#F3F0EA;padding:2px 6px;border-radius:3px;user-select:all} .ds-cmd button{font:500 12px/1 \"Avenir Next\",\"Avenir\",-apple-system,system-ui,sans-serif;background:#fff;border:1px solid #8E6A2C;border-radius:4px;padding:6px 10px;cursor:pointer} .ds-cmd button:hover{background:color-mix(in srgb,#B8893B 18%,#fff)}"
-    },
-    {
-      "name": "Key Rack Rooms",
-      "kind": "custom",
-      "refersTo": "rack",
-      "description": "Signature: numbered rooms with one baize cubby per profile; linked merges under a brass bridge; split carries an amber notch; hover lifts slips.",
-      "html": "<div class=\"ds-rack\"><div class=\"ds-room linked\"><span class=\"ds-plate\"><span class=\"no\">01</span><span class=\"nm\">insight-helm-charts</span></span><span class=\"ds-cub wide\"><i></i><i></i><i></i><em>linked</em><b>20</b></span></div><div class=\"ds-room\"><span class=\"ds-plate\"><span class=\"no\">02</span><span class=\"nm\">rc-infra</span></span><span class=\"ds-cub split\"><i></i><b>1</b></span><span class=\"ds-cub split\"><i></i><i></i><i></i><b>7</b></span></div><div class=\"ds-room\"><span class=\"ds-plate\"><span class=\"no\">03</span><span class=\"nm\">claude-sync</span></span><span class=\"ds-cub\"><i></i><i></i><b>2</b></span><span class=\"ds-cub none\"><b>–</b></span></div></div>",
-      "css": ".ds-rack{background:#3A1E1A;border-radius:6px;padding:14px;box-shadow:0 10px 24px -14px rgba(42,21,18,.7);max-width:440px} .ds-room{display:grid;grid-template-columns:minmax(0,1fr) 84px 84px;gap:8px;align-items:center;margin-bottom:7px;cursor:pointer} .ds-plate{display:flex;align-items:center;gap:8px;min-width:0;font:600 14px/1 \"Avenir Next Condensed\",\"Avenir Next\",\"Arial Narrow\",sans-serif;color:#E6D6BA} .ds-plate .no{min-width:30px;text-align:center;font:600 12px/1 \"Avenir Next Condensed\",\"Avenir Next\",\"Arial Narrow\",sans-serif;letter-spacing:.06em;color:#D3A757;box-shadow:inset 0 0 0 1px #8E6A2C;padding:6px 5px} .ds-plate .nm{padding:7px 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:color .18s cubic-bezier(.16,1,.3,1)} .ds-room:hover .nm{color:#D3A757} .ds-room.linked .no,.ds-room.linked .nm{background:#B8893B;color:#2A1512;box-shadow:inset 0 0 0 1px #D3A757} .ds-cub{position:relative;height:40px;background:#244A3B;border:1px solid #140B09;box-shadow:inset 0 4px 7px rgba(0,0,0,.5);display:flex;align-items:flex-end;justify-content:flex-end;padding:4px 8px;color:#F1E4CC;transition:box-shadow .18s cubic-bezier(.16,1,.3,1),background .18s cubic-bezier(.16,1,.3,1)} .ds-cub b{font:600 16px/1 \"Avenir Next\",\"Avenir\",-apple-system,system-ui,sans-serif;position:relative;z-index:1} .ds-cub i{position:absolute;left:8px;bottom:6px;width:30px;height:16px;background:#F1E4CC;box-shadow:0 1px 1px rgba(0,0,0,.35);transition:transform .26s cubic-bezier(.16,1,.3,1)} .ds-cub i+i{left:12px;bottom:10px;background:#E0D0B2} .ds-cub i+i+i{left:16px;bottom:14px;background:#F1E4CC} .ds-room:hover .ds-cub{background:#2F5D4A;box-shadow:inset 0 4px 7px rgba(0,0,0,.35),0 0 0 2px #D3A757} .ds-room:hover .ds-cub i{transform:translateY(-3px)} .ds-room:hover .ds-cub i+i{transform:translateY(-5px)} .ds-room:hover .ds-cub i+i+i{transform:translateY(-7px)} .ds-cub.none{background:#2A1714} .ds-cub.none b{color:#8C7864;font-weight:500} .ds-cub.wide{grid-column:span 2} .ds-cub.wide::after{content:'';position:absolute;top:0;bottom:0;left:50%;width:6px;margin-left:-3px;background:#3A1E1A} .ds-cub.wide em{font:600 12px/1 \"Avenir Next Condensed\",\"Avenir Next\",\"Arial Narrow\",sans-serif;font-style:normal;letter-spacing:.18em;text-transform:uppercase;color:#2A1512;background:#B8893B;padding:5px 10px;box-shadow:inset 0 0 0 1px #D3A757,0 2px 3px rgba(0,0,0,.4);position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:2} .ds-cub.split::after{content:'';position:absolute;top:0;right:0;border-style:solid;border-width:0 13px 13px 0;border-color:transparent #D69A2D transparent transparent} @media (prefers-reduced-motion:reduce){.ds-rack *{transition:none!important}}"
-    },
-    {
-      "name": "Session Row",
+      "name": "Session List",
       "kind": "card",
-      "refersTo": "session-row",
-      "description": "Ledger row: right-aligned time, profile tag, room number, folder, prompt, command.",
-      "html": "<ol class=\"ds-list\"><li class=\"ds-s\" tabindex=\"0\"><time>13:34</time><span class=\"tag\">cc</span><div><div class=\"fold\"><span class=\"rno\">12</span>~/Documents/workspace/<b>claude-sync</b></div><div class=\"prompt\">First prompt of the session</div><code>cc --resume 00000000-0000-0000-0000-000000000000</code></div></li></ol>",
-      "css": ".ds-list{list-style:none;margin:0;padding:0;background:#fff;border:1px solid #D8D4CD;border-radius:6px;overflow:hidden;font:14px/1.45 \"Avenir Next\",\"Avenir\",-apple-system,system-ui,sans-serif;font-variant-numeric:tabular-nums;color:#1C1A18} .ds-s{display:grid;grid-template-columns:64px 92px minmax(0,1fr);gap:16px;padding:12px 16px;transition:background .18s cubic-bezier(.16,1,.3,1)} .ds-s:hover,.ds-s:focus-within{background:#F4ECDC} .ds-s:focus-visible{outline:2px solid #B8893B;outline-offset:-2px} .ds-s time{text-align:right;color:#625B54} .ds-s .tag{justify-self:start;font:600 12px/1 \"Avenir Next Condensed\",\"Avenir Next\",\"Arial Narrow\",sans-serif;letter-spacing:.12em;text-transform:uppercase;padding:5px 7px;border-radius:3px;color:#3A1E1A;box-shadow:inset 0 0 0 1px #8E6A2C} .ds-s .fold{font-size:12px;color:#625B54} .ds-s .fold b{color:#1C1A18;font-weight:600} .ds-s .rno{display:inline-block;font:600 12px/1 \"Avenir Next Condensed\",\"Avenir Next\",\"Arial Narrow\",sans-serif;letter-spacing:.06em;color:#8E6A2C;box-shadow:inset 0 0 0 1px #8E6A2C;padding:3px 5px;margin-right:8px;border-radius:2px} .ds-s .prompt{margin:2px 0 6px} .ds-s code{font:12px ui-monospace,\"SF Mono\",Menlo,monospace;color:#625B54;background:#F3F0EA;padding:2px 6px;border-radius:3px}"
+      "refersTo": "card",
+      "description": "One bordered card with hairline rows: title and path, badge, mono snippet with attached copy button and fixed profile slot, relative time.",
+      "html": "<ol class=\"ds-card\"><li class=\"ds-s\" tabindex=\"0\"><div class=\"ds-main\"><div class=\"ds-t\">can you check the helm values for staging</div><div class=\"ds-sub\">~/Documents/workspace/<b>insight-devops</b></div></div><span class=\"ds-badge ds-linked\">Linked</span><div class=\"ds-snip\"><div class=\"ds-box\"><code>cc --resume 11f45478-c1da</code><button class=\"ds-copy\" aria-label=\"Copy\"><svg viewBox=\"0 0 16 16\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"5.5\" y=\"5.5\" width=\"8\" height=\"8\" rx=\"1.5\"/><path d=\"M10.5 3.5v-.5A1.5 1.5 0 0 0 9 1.5H4A1.5 1.5 0 0 0 2.5 3v5A1.5 1.5 0 0 0 4 9.5h.5\"/></svg></button></div><span class=\"ds-prof\">cc</span></div><time> 9m ago</time></li><li class=\"ds-s\" tabindex=\"0\"><div class=\"ds-main\"><div class=\"ds-t\">remove the postman plugin</div><div class=\"ds-sub\">~/Documents/workspace/<b>claude-sync</b></div></div><span class=\"ds-badge\">cc</span><div class=\"ds-snip\"><div class=\"ds-box\"><code>cc --resume 0be437cc-81a1</code><button class=\"ds-copy\" aria-label=\"Copy\"><svg viewBox=\"0 0 16 16\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"5.5\" y=\"5.5\" width=\"8\" height=\"8\" rx=\"1.5\"/><path d=\"M10.5 3.5v-.5A1.5 1.5 0 0 0 9 1.5H4A1.5 1.5 0 0 0 2.5 3v5A1.5 1.5 0 0 0 4 9.5h.5\"/></svg></button></div><span class=\"ds-prof ds-ghost\">cc</span></div><time>3d ago</time></li></ol>",
+      "css": ":host{--canvas:#FAFAFA;--surface:#FFFFFF;--hover:#F5F5F5;--line:#EAEAEA;--line-strong:#D4D4D4;--ink:#171717;--muted:#666666;--faint:#737373;--code:#F5F5F5;--accent:#006BFF;--accent-soft:color-mix(in srgb,#006BFF 10%,transparent);--green:#0B6E2F;--amber:#925700;--red:#D93036;--grey:#8F8F8F;--primary:#171717;--on-primary:#FFFFFF;--f:-apple-system,'SF Pro Text',BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif;--fm:ui-monospace,'SF Mono',SFMono-Regular,Menlo,monospace;--ease:cubic-bezier(.2,.8,.2,1)} .ds-card{list-style:none;margin:0;padding:0;background:var(--surface);border:1px solid var(--line);border-radius:8px;overflow:hidden;font:14px/1.5 var(--f);color:var(--ink);font-variant-numeric:tabular-nums}.ds-s{display:grid;grid-template-columns:minmax(0,1fr) 72px 300px 56px;gap:16px;align-items:center;padding:12px 16px;border-top:1px solid var(--line);transition:background .12s var(--ease)}.ds-s:first-child{border-top:0}.ds-s:hover,.ds-s:focus-within{background:var(--hover)}.ds-s:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}.ds-main{min-width:0}.ds-t{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ds-sub{font-size:13px;color:var(--muted);margin-top:2px}.ds-sub b{color:var(--ink);font-weight:500}.ds-badge{display:inline-flex;align-items:center;justify-self:start;height:22px;padding:0 8px;border-radius:999px;font-size:12px;font-weight:500;background:var(--hover);border:1px solid var(--line)}.ds-linked{color:var(--green);background:color-mix(in srgb,var(--green) 9%,transparent);border-color:color-mix(in srgb,var(--green) 25%,transparent)}.ds-snip{display:flex;gap:6px;min-width:0}.ds-box{flex:1;min-width:0;display:flex;align-items:center;height:32px;border:1px solid var(--line);border-radius:6px;background:var(--code)}.ds-box code{flex:1;min-width:0;padding:0 10px;font:12px var(--fm);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ds-copy{display:grid;place-items:center;width:32px;height:30px;border:0;border-left:1px solid var(--line);border-radius:0 5px 5px 0;background:transparent;color:var(--muted);cursor:pointer;transition:color .15s var(--ease),background .15s var(--ease)}.ds-copy:hover{background:var(--surface);color:var(--ink)}.ds-copy:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}.ds-prof{display:flex;align-items:center;width:72px;height:32px;border:1px solid var(--line);border-radius:6px;background:var(--surface);padding:0 8px;font-size:13px;box-sizing:border-box}.ds-ghost{visibility:hidden}.ds-s time{text-align:right;font-size:13px;color:var(--muted);white-space:nowrap}"
     },
     {
-      "name": "Differs Row",
-      "kind": "card",
-      "refersTo": "panel-card",
-      "description": "Profile comparison table; differing rows get an amber tint and corner notch.",
-      "html": "<section class=\"ds-pg\"><h3>Plugins <span>1 of 2 differ</span></h3><table><tr><th>Name</th><th>cc</th><th>enterprise</th></tr><tr class=\"diff\"><td>example-plugin</td><td><span class=\"pv on\">enabled</span></td><td><span class=\"pv no\">–</span></td></tr><tr><td>other-plugin</td><td><span class=\"pv off\">installed</span></td><td><span class=\"pv off\">installed</span></td></tr></table></section>",
-      "css": ".ds-pg{background:#fff;border:1px solid #D8D4CD;border-radius:6px;overflow:hidden;font:14px \"Avenir Next\",\"Avenir\",-apple-system,system-ui,sans-serif;color:#1C1A18;max-width:420px} .ds-pg h3{font:600 14px/1.3 \"Avenir Next\",\"Avenir\",-apple-system,system-ui,sans-serif;margin:0;padding:12px 14px;border-bottom:1px solid #E9E6E1} .ds-pg h3 span{font-size:12px;font-weight:500;color:#625B54} .ds-pg table{width:100%;border-collapse:collapse} .ds-pg th{font:600 12px/1 \"Avenir Next Condensed\",\"Avenir Next\",\"Arial Narrow\",sans-serif;letter-spacing:.12em;text-transform:uppercase;color:#625B54;text-align:left;padding:9px 14px;border-bottom:1px solid #E9E6E1} .ds-pg td{padding:7px 14px;border-bottom:1px solid #E9E6E1} .ds-pg tr.diff td{background:color-mix(in srgb,#D69A2D 9%,transparent)} .ds-pg tr.diff td:first-child{position:relative} .ds-pg tr.diff td:first-child::before{content:'';position:absolute;top:0;left:0;border-style:solid;border-width:9px 9px 0 0;border-color:#D69A2D transparent transparent transparent} .ds-pg .pv{font-size:12px;font-weight:500;padding:2px 7px;border-radius:3px} .ds-pg .pv.on{color:#1F5A43;background:color-mix(in srgb,#2F5D4A 14%,transparent)} .ds-pg .pv.off{box-shadow:inset 0 0 0 1px #D8D4CD} .ds-pg .pv.no{color:#625B54}"
+      "name": "Toast",
+      "kind": "custom",
+      "refersTo": "toast",
+      "description": "Ink toast confirming a copy; one of the only two shadowed layers.",
+      "html": "<div class=\"ds-toast\" role=\"status\">Copied resume command for cc</div>",
+      "css": ":host{--canvas:#FAFAFA;--surface:#FFFFFF;--hover:#F5F5F5;--line:#EAEAEA;--line-strong:#D4D4D4;--ink:#171717;--muted:#666666;--faint:#737373;--code:#F5F5F5;--accent:#006BFF;--accent-soft:color-mix(in srgb,#006BFF 10%,transparent);--green:#0B6E2F;--amber:#925700;--red:#D93036;--grey:#8F8F8F;--primary:#171717;--on-primary:#FFFFFF;--f:-apple-system,'SF Pro Text',BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif;--fm:ui-monospace,'SF Mono',SFMono-Regular,Menlo,monospace;--ease:cubic-bezier(.2,.8,.2,1)} .ds-toast{display:inline-block;background:var(--primary);color:var(--on-primary);border-radius:8px;padding:10px 14px;font:14px var(--f);box-shadow:0 8px 30px rgba(0,0,0,.18)}"
     }
   ],
   "narrative": {
-    "northStar": "The Front Desk Key Rack",
-    "overview": "**Creative North Star: \"The Front Desk Key Rack\"**\n\nThe page is a hotel front desk. Every folder is a numbered room; each room has one cubby per profile (cc, enterprise), and a linked room's two cubbies merge into one under a brass bridge. A mahogany rail with a brass rule crowns the page, the session ledger sits on a cool porcelain ground, and the key rack (mahogany board, baize-green cubbies, cream slips) is the signature object. The ledger is an index into the rack: hovering or focusing a session lights the cubby it lives in, and clicking a cubby scopes the ledger to that room.\n\nDensity is high and calm: one sans family on a four-step scale, tabular figures everywhere, mono only where text will be pasted into a terminal. Material is flat except where the rack is physical: inset cubby shadows, slips with a hairline drop, brass plates with an inner highlight. The user rejected a terminal costume, and the thesis rejects the default dev-tool dashboard: no sidebar of cards, no stat tiles, no purple accent.\n\nThe face is system Avenir Next by decision: this is a Mac-only personal tool, opened with macOS `open`, so the bundled humanist face and its Condensed cut are reliably present.",
+    "northStar": "The Quiet Console",
+    "overview": "**Creative North Star: \"The Quiet Console\"**\n\nclaude-sync is a developer-tool console executed to the category standard, at the craft level of the Vercel dashboard. Data and status carry the page; nothing else does. The ground is white panels on a near-white canvas, ruled with hairlines, and the only colour on screen means something: a profile is linked, split, broken or alone, or a control has focus. Density is high and calm. Rows are tight, tabular numbers align, and the resume command, which is the product, is always one keystroke away in a bordered mono snippet.\n\nThe shell never scrolls between jobs. A sticky header holds the mark, a `claude-sync / <profile>` breadcrumb, a global search and snapshot meta. A tab bar under it switches whole views, so each view is a single screen with its own h1. Motion is confined to state feedback, with one authored gesture: the tab indicator sliding to the active tab.\n\nThe themed look is rejected. Two themed worlds were tried and turned down, including a front-desk key rack with mahogany, brass and cubbies. No metaphor, no material, no decorative colour comes back unless the user asks for it.",
     "keyCharacteristics": [
-      "Mahogany rail (72px) with a 3px brass rule; sticky.",
-      "Two-column desk: sessions ledger (62fr) and sticky key rack (38fr, min 340px).",
-      "Brass means linked or selected, and nothing else.",
-      "State is shape-coded (notch, merged cubby, bridge), never colour alone.",
-      "Light and dark mode via `prefers-color-scheme`; the rail and rack are the same in both."
+      "Monochrome ground: white surfaces on #FAFAFA, #EAEAEA hairlines; true-dark mirror at #0A0A0A / #111111 / #262626.",
+      "Colour is reserved for status (green, amber, red, grey) and the single blue accent for focus and links.",
+      "Ink-filled primary buttons, never blue ones.",
+      "One bordered card with hairline rows per list; no stacks of same-size cards.",
+      "System SF Pro at 12/13/14/24 with SF Mono for anything you might paste.",
+      "Flat: shadows only on floating layers (the toast and popovers)."
     ],
     "rules": [
       {
-        "name": "The Brass Is Earned Rule",
-        "body": "Brass fill is reserved for linked rooms and the scoped (selected) room. Every other room is a name set directly on the mahogany beside an outlined room number.",
+        "name": "The Colour Only For Status Rule",
+        "body": "Green means linked, amber split or warning, red broken, grey single. No other hue appears except Focus Blue, and that only for focus, links, selection and search marks. If a colour does not answer \"what state is this in?\" or \"where is my focus?\", remove it.",
         "section": "colors"
       },
       {
-        "name": "The Shape Before Colour Rule",
-        "body": "State never relies on colour alone. Split is an amber corner notch on the cubby; a differing table row carries an amber corner notch; linked is one merged cubby with a brass bridge across a mahogany partition; broken is a red bridge with words.",
+        "name": "The Once Per Row Rule",
+        "body": "Status is shown once per row. On Folders, a linked row's dot says linked, so its Profiles cell reads \"All profiles\" in plain muted text with no green badge. Never repeat a state in a second colour on the same row.",
         "section": "colors"
       },
       {
-        "name": "The Four Steps Rule",
-        "body": "The scale is exactly 12 / 14 / 16 / 20px. A new size is a system change, not a local fix.",
+        "name": "The Tint Must Still Read Rule",
+        "body": "Status text sits on a 9% tint of its own colour, and the tint may sit on the hover row. Light-mode green and amber are dark enough (#0B6E2F, #925700) to keep 4.5:1 on that stack. A lighter green or amber is a contrast regression, not a style choice.",
+        "section": "colors"
+      },
+      {
+        "name": "The Four Sizes Rule",
+        "body": "Type uses 12, 13, 14 and 24px. Hierarchy comes from weight (400/500/600) and colour (ink, muted, faint), not new sizes.",
         "section": "typography"
       },
       {
-        "name": "The Mixed-Case Plate Rule",
-        "body": "Room plate names stay in their real case. Folder names are case-sensitive paths and uppercasing them would misstate the folder. Condensed caps are for the brand, column headers, tags and room numbers only.",
+        "name": "The Pasteable Is Mono Rule",
+        "body": "Anything a user might copy or type (a command, an ID, a path in a table, JSON) is set in SF Mono. Prose and labels never are.",
         "section": "typography"
       },
       {
-        "name": "The Mono Means Paste Rule",
-        "body": "Monospace marks text that goes into a terminal or is a file: commands, file names, JSON.",
-        "section": "typography"
-      },
-      {
-        "name": "The Aligned Copy Column Rule",
-        "body": "Command chips share one width (the longest command, `59ch` plus padding) so every Copy button lands in one aligned column. Chips truncate with an ellipsis rather than wrap.",
+        "name": "The No Long Scroll Rule",
+        "body": "One job per view, one view per tab. New sections become tabs or panels inside a view, never another band down a long page.",
         "section": "layout"
       },
       {
-        "name": "The Physical Rack Rule",
-        "body": "Shadows belong to rack objects (board, cubby, slip, plate). Paper surfaces stay flat and separate by hairlines.",
+        "name": "The Only Floating Things Cast Shadows Rule",
+        "body": "Cards, rows, buttons and the header have no shadow. A shadow means the layer sits above the page: a toast or a popover.",
         "section": "elevation"
       },
       {
-        "name": "The Lit Cubby Rule",
-        "body": "The one authored motion: when a session is hovered or focused, its cubby turns baize-hi with a 2px brass-hi ring and the slips lift 3, 5 and 7px in sequence (0.26s, ease-out `cubic-bezier(.16,1,.3,1)`). Everything else is 0.18s state feedback (0.22s for room dimming), and `prefers-reduced-motion` disables all transitions.",
+        "name": "The No Side Stripe Rule",
+        "body": "Never put a coloured border-left (or any single-side accent border) above 1px on a row, card or callout. State is a dot, a badge or a tint.",
+        "section": "shapes"
+      },
+      {
+        "name": "The One Card List Rule",
+        "body": "A list is one bordered 8px card with hairline-divided rows. Sessions, Folders and Memory all follow it. Never render a list as a stack of separate same-size cards.",
         "section": "components"
       }
     ],
     "dos": [
-      "**Do** reserve brass fill for linked and scoped rooms (The Brass Is Earned Rule).",
-      "**Do** pair every state colour with a shape: notch, merged cubby, bridge, or words.",
-      "**Do** keep room plate names in their real case; condensed caps only for brand, column headers, tags and room numbers.",
-      "**Do** stay on 12 / 14 / 16 / 20px in Avenir Next and its Condensed cut, with tabular figures.",
-      "**Do** give command chips one shared width so the Copy buttons align.",
-      "**Do** keep 0.18s for state feedback and let only the lit cubby's slip lift (0.26s) be authored motion."
+      "Do keep colour for status: green linked, amber split or warning, red broken, grey single. Focus Blue is for focus, links, selection and search marks only.",
+      "Do fill primary buttons with ink (#171717, or #EDEDED in dark), never with the accent.",
+      "Do show a row's status once: if the dot says linked, the rest of the row stays neutral.",
+      "Do set commands, IDs, table paths and JSON in SF Mono at 12px, in a bordered Code Well box with the copy button attached.",
+      "Do hold the 116px profile-select slot open (invisible) on single-profile rows so the copy buttons stay in one column.",
+      "Do write times as relative (\"now\", \"9m ago\", \"3d ago\") and switch to day-first dates after 7 days (\"17 Nov\"), with the absolute time in the title.",
+      "Do give each view its own tab, its own h1 at 24/600/-0.02em and its own `view-<name>` id.",
+      "Do keep 6px controls, 8px cards and 999px pills."
     ],
     "donts": [
-      "**Don't** uppercase folder names on plates.",
-      "**Don't** use mono for anything that is not a command, file name or JSON.",
-      "**Don't** add shadows to paper panels; depth belongs to the rack.",
-      "**Don't** add a sidebar of cards, stat tiles or a purple accent.",
-      "**Don't** dress the page as a terminal."
+      "Don't reintroduce a themed look: no metaphors, themed materials (mahogany, brass, cubbies or any other) or decorative colour.",
+      "Don't stack separate same-size cards for a list; use one bordered card with hairline rows.",
+      "Don't use a coloured border-left or other side stripe above 1px.",
+      "Don't add shadows to anything but the toast and popovers.",
+      "Don't add type sizes beyond 12/13/14/24; use weight and colour for hierarchy.",
+      "Don't animate anything beyond 0.15s state feedback except the 0.22s tab indicator.",
+      "Don't hard-code editor heights in the settings editor; let flex fill the viewport."
     ]
   }
 }

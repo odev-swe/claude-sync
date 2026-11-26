@@ -518,7 +518,7 @@ def rack_order(rs):
     return sorted(rs, key=lambda r: (order[r["state"]], -r["newest"]))
 
 
-def session_rows(rs, room):
+def session_rows(rs, room=None):
     items = []
     for r in rs:
         for n, ss in r["by"].items():
@@ -533,53 +533,44 @@ def session_rows(rs, room):
         ran = ran_in(s.stem)
         pick = next((n for n in can if n in ran), can[0])
         cmd = lambda exe: f"cd {shlex.quote(r['folder'])} && {exe} --resume {s.stem}"
-        chooser = '<span class="prof ghost" aria-hidden=true></span>'  # keeps every Copy button in one column
+        chooser = '<span class="prof ghost" aria-hidden=true></span>'  # keeps every copy button in one column
         if len(can) > 1:
             opts = "".join(f'<option value="{esc(n)}" data-cmd="{esc(cmd(n))}"{" selected" if n == pick else ""}>{esc(label(n))}</option>' for n in can)
             chooser = f'<select class=prof aria-label="Profile to resume with">{opts}</select>'
+        size = s.stat().st_size
+        who = '<span class="badge linked">Linked</span>' if p == "linked" else f'<span class=badge>{esc(label(p))}</span>'
+        hay = " ".join([short(r["folder"]), prompt or "", s.stem, "linked" if p == "linked" else label(p)]).lower()
         out.append(
-            f'<li class=s data-q="{esc(" ".join([short(r["folder"]), prompt or "", s.stem, "linked" if p == "linked" else label(p), room[r["key"]]]).lower())}" '
-            f'data-ps="{esc(" ".join(can))}" data-p="{esc(p)}" data-k="{r["key"]}" tabindex=0>'
-            f'<time datetime="{time.strftime("%Y-%m-%dT%H:%M", time.localtime(mt))}" '
-            f'title="{time.strftime("%Y-%m-%d %H:%M", time.localtime(mt))}">{when(mt)}</time>'
-            f'<span class="tag {"t-linked" if p == "linked" else "t-owner" if p == owner_name() else "t-other"}">{esc("linked" if p == "linked" else label(p))}</span>'
-            f'<div class=body><div class=fold><span class=rno title="Room {room[r["key"]]} on the key rack">{room[r["key"]]}</span>{folder_html(r["folder"])}'
-            + (f'<span class=big title="Resuming loads this whole transcript into context">{s.stat().st_size / 1e6:.0f} MB</span>' if s.stat().st_size > 5e6 else '')
-            + '</div>'
-            + (f'<div class=prompt>{esc(prompt)}</div>' if prompt else '<div class="prompt none">No prompt recorded</div>')
-            + f'<div class=cmd><code>{esc(pick)} --resume {s.stem}</code>{chooser}'
+            f'<li class=s data-q="{esc(hay)}" data-ps="{esc(" ".join(can))}" data-p="{esc(p)}" data-k="{r["key"]}" tabindex=0>'
+            f'<div class=main>' + (f'<div class=t title="{esc(prompt)}">{esc(prompt)}</div>' if prompt else '<div class="t none">No prompt recorded</div>')
+            + f'<div class=sub><span class=path>{folder_html(r["folder"])}</span>'
+            + (f'<span class="badge big" title="Resuming loads this whole transcript into context">{size / 1e6:.0f} MB</span>' if size > 5e6 else '')
+            + f'</div></div><div class=who>{who}</div>'
+            f'<div class=snip><div class=box><code>{esc(pick)} --resume {s.stem}</code>'
             f'<button class=copy type=button data-cmd="{esc(cmd(pick))}" data-label="{esc(label(pick))}" aria-label="Copy the resume command">'
-            f'<span class=i-copy>{ICON["copy"]}</span><span class=i-check>{ICON["check"]}</span><span class=lbl>Copy</span></button></div>'
-            f'</div></li>')
+            f'<span class=i-copy>{ICON["copy"]}</span><span class=i-check>{ICON["check"]}</span></button></div>{chooser}</div>'
+            f'<time datetime="{time.strftime("%Y-%m-%dT%H:%M", time.localtime(mt))}" title="{time.strftime("%Y-%m-%d %H:%M", time.localtime(mt))}">{when(mt)}</time>'
+            f'</li>')
     return "".join(out), len(items)
 
 
-def rack_rows(ordered, room):
-    out, ns = [], names()
+def folder_rows(ordered):
+    out = []
+    text = {"linked": "Linked", "split": "Split", "single": "One profile", "broken": "Link broken"}
     for r in ordered:
-        st, name = r["state"], plate_name(r["folder"])
-
-        def cub(n):
-            c = len(r["by"].get(n, []))
-            slips = "<i></i>" * min(c, 3)
-            return (f'<span class="cub{" split" if st == "split" and c else ""}{" none" if not c else ""}" data-prof="{esc(n)}">'
-                    f'{slips}<b>{c or "–"}</b></span>')
-
+        st = r["state"]
+        n_all = sum(len(v) for v in r["by"].values())
         if st == "linked":
-            n_all = len(r["by"][owner_name()])
-            walls = "".join(f'<s style="left:{100 * i / len(ns):.2f}%"></s>' for i in range(1, len(ns)))
-            cubs = f'<span class="cub both wide">{walls}<i></i><i></i><i></i><em class=bridge>linked</em><b>{n_all}</b></span>'
-            desc = f"linked, {n_all} sessions shared"
-        elif st == "broken":
-            cubs = '<span class="cub wide broken"><em>link broken</em></span>'
-            desc = "link broken"
+            tags = '<span class=note>All profiles</span>'  # the green dot already says linked; colour once per row
         else:
-            cubs = "".join(cub(n) for n in ns)
-            desc = ("split, " if st == "split" else "") + ", ".join(f"{len(r['by'].get(n, []))} in {label(n)}" for n in ns)
+            tags = "".join(f'<span class=badge>{esc(label(n))} · {len(ss)}</span>' for n, ss in r["by"].items() if ss)
         out.append(
-            f'<li><button class="room{" is-linked" if st == "linked" else ""}" type=button data-k="{r["key"]}" title="{esc(short(r["folder"]))}" '
-            f'aria-label="Room {room[r["key"]]}, {esc(name)}: {desc}. Show only this folder.">'
-            f'<span class=plate><span class=no>{room[r["key"]]}</span><span class=nm>{esc(name)}</span></span>{cubs}</button></li>')
+            f'<tr class=frow tabindex=0 data-k="{r["key"]}" data-name="{esc(plate_name(r["folder"]))}" title="{esc(short(r["folder"]))}">'
+            f'<td><span class=path>{folder_html(r["folder"])}</span></td>'
+            f'<td><span class=st><span class="dot {st}"></span>{text[st]}</span></td>'
+            f'<td><div class=tags>{tags}</div></td>'
+            f'<td class=num>{n_all}</td><td class=num><time datetime="{time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(r["newest"]))}" '
+            f'title="{time.strftime("%Y-%m-%d %H:%M", time.localtime(r["newest"]))}">{when(r["newest"])}</time></td></tr>')
     return "".join(out)
 
 
@@ -614,13 +605,13 @@ def memory_html():
             body += (f'<tr class=foldrow><td colspan=3><details><summary>{" · ".join(f"{c} {t}" for t, c in counts.items())}</summary><table>'
                      + "".join(row(*x) for x in only) + '</table></details></td></tr>')
         folder = folder_of(k)
-        lbl = folder_html(folder) if folder != k else f'<span class=par>unresolved bucket</span> <b>{esc(k)}</b>'
+        lbl = f'<span class=path>{folder_html(folder)}</span>' if folder != k else f'<span class=path><span class=par>unresolved bucket </span><b>{esc(k)}</b></span>'
         n_diff = len(differs)
         groups.append((n_diff, short(folder),
-                       f'<details class=mgroup{" open" if n_diff else ""}><summary><h3>{lbl}'
+                       f'<details class=mgroup{" open" if n_diff else ""}><summary><h2>{lbl}'
                        + (f'<span class=warn>{n_diff} differ{"s" if n_diff == 1 else ""}, merge before linking</span>' if n_diff else '')
                        + ('<span class=okay>linked, one shared copy</span>' if st == "linked" else f'<span class=okay>{len(every)} files</span>' if not n_diff else '')
-                       + f'</h3></summary><table><thead><tr><th>File</th><th>State</th><th class=num>Updated</th></tr></thead>'
+                       + f'</h2></summary><table><thead><tr><th>File</th><th>State</th><th class=num>Updated</th></tr></thead>'
                        f'<tbody>{body}</tbody></table></details>'))
     groups.sort(key=lambda g: (-g[0], g[1]))
     return "".join(g[2] for g in groups), sum(g[0] for g in groups), len(groups)
@@ -638,7 +629,7 @@ def compare_table(title, per):
         n_diff += diff
         body.append(f'<tr{" class=diff" if diff else ""}><td class=file>{esc(it)}</td>' + "".join(f"<td>{cell(v)}</td>" for v in vals) + "</tr>")
     head = "".join(f"<th>{esc(label(n))}</th>" for n in ns)
-    return (f'<section class=pgroup><h3>{title}<span class=note>{n_diff} of {len(items)} differ</span></h3>'
+    return (f'<section class=pgroup><h2>{title}<span class=note>{n_diff} of {len(items)} differ</span></h2>'
             f'<table><thead><tr><th>Name</th>{head}</tr></thead><tbody>{"".join(body)}</tbody></table></section>')
 
 
@@ -667,9 +658,9 @@ def spend_html():
     fold = "".join(f'<tr><td>{folder_html(folder_of(k))}</td>' + "".join(f'<td class=num>{fmt_usd(c.get(col))}</td>' for col in cols)
                    + f'<td class=num><b>{fmt_usd(sum(c.values()))}</b></td></tr>' for k, c in top)
     note = f'<p class=note>Not priced: {esc(", ".join(unpriced))}. Add them to PRICES in cs.py.</p>' if unpriced else ''
-    return (f'<div class=sgrid><section class=pgroup><h3>By week<span class=note>last {len(weeks)} weeks</span></h3>'
+    return (f'<div class=sgrid><section class=pgroup><h2>By week<span class=note>last {len(weeks)} weeks</span></h2>'
             f'<table><thead><tr><th>Week</th>{head}<th class=num>Tokens</th></tr></thead><tbody>{body}</tbody></table></section>'
-            f'<section class=pgroup><h3>Top folders<span class=note>{weeks[0]}</span></h3>'
+            f'<section class=pgroup><h2>Top folders<span class=note>{weeks[0]}</span></h2>'
             f'<table><thead><tr><th>Folder</th>{head}<th class=num>Total</th></tr></thead><tbody>{fold}</tbody></table></section></div>{note}')
 
 
@@ -721,26 +712,25 @@ def help_html():
                 i += 1
         return "".join(out)
 
-    panels = "".join(f'<section class="pgroup hcard"><h3>{md_inline(t)}</h3><div class=hbody>{blocks(body)}</div></section>' for t, body in sections)
+    panels = "".join(f'<section class="pgroup hcard"><h2>{md_inline(t)}</h2><div class=hbody>{blocks(body)}</div></section>' for t, body in sections)
     return f'<div class=hintro>{blocks(intro)}</div><div class=hgrid>{panels}</div>'
 
 
 def browser():
     rs = rows()
     ordered = rack_order(rs)
-    room = {r["key"]: f"{i:02d}" for i, r in enumerate(ordered, 1)}
-    sess, n_sess = session_rows(rs, room)
+    sess, n_sess = session_rows(rs)
     mem, n_memdiff, n_memfolders = memory_html()
     ns = names()
     fill = {
-        "SESSIONS": sess, "RACK": rack_rows(ordered, room), "MEMORY": mem, "PROFILES": profiles_html(), "SPEND": spend_html(), "HELP": help_html(),
+        "SESSIONS": sess, "FOLDERS": folder_rows(ordered), "MEMORY": mem, "PROFILES": profiles_html(),
+        "SPEND": spend_html(), "HELP": help_html(),
         "N_SESSIONS": str(n_sess), "N_FOLDERS": str(len(rs)),
         "N_LINKED": str(sum(r["state"] == "linked" for r in rs)), "N_SPLIT": str(sum(r["state"] == "split" for r in rs)),
         "N_MEMDIFF": str(n_memdiff), "N_MEMFOLDERS": str(n_memfolders), "N_PROFILES": str(len(ns)),
+        "MEM_BADGE": f'<span class="n warn">{n_memdiff}</span>' if n_memdiff else "",
         "GENERATED": time.strftime("%-d %b %Y, %H:%M"), "FROM": esc(label(current_profile())),
-        "PROFILE_BUTTONS": "".join(f'<button type=button data-prof="{esc(n)}" aria-pressed=false>{esc(label(n))}</button>' for n in ns),
-        "RACK_HEAD": "".join(f"<span>{esc(label(n))}</span>" for n in ns),
-        "RACK_STYLE": f"--n:{len(ns)};--cw:{84 if len(ns) <= 2 else 60 if len(ns) <= 4 else 52}px",
+        "PROFILE_OPTIONS": "".join(f'<option value="{esc(n)}">{esc(label(n))}</option>' for n in ns),
     }
     page = (Path(__file__).with_name("page.html")).read_text()
     page = re.sub(r"\{\{(\w+)\}\}", lambda m: fill[m.group(1)], page)  # one pass: data can't trigger a placeholder
