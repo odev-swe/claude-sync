@@ -61,6 +61,7 @@ For a Claude.ai login, run the new command once and type `/login`.
 | `/cs redact --apply` | Does it. **No backup, can't be undone.** Rotating the key is still the real fix. |
 | `/cs security` | Audits every profile: can Claude read `.env`, keys, `~/.aws`, `~/.ssh`? Is auto-redact on? Is Bedrock invocation logging on? Changes nothing. |
 | `/cs security --apply` | Adds the secret-read deny rules and turns on auto-redact (settings backed up first). It never turns Bedrock logging on for you; it tells you how. |
+| `/cs onboard` → Bedrock → option 3 | Bedrock with an AWS access key ID + secret kept in Keychain / the system keyring (two entries). Prefer an AWS profile or SSO if you can; long-lived keys are riskier if they leak. |
 | `/cs hooks status` | Shows whether auto-redact is on. It cleans each chat when the session ends. |
 | `/cs hooks install` / `remove` | Turns auto-redact on or off in every profile |
 

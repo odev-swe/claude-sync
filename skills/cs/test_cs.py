@@ -437,3 +437,51 @@ try:
 finally:
     os.environ["PATH"] = _old
 print("ok")
+
+# ---- bedrock access-key profile: both halves come from the secret store, nothing is written to disk
+with tempfile.TemporaryDirectory() as h5:
+    home = Path(h5).resolve()
+    (home / ".claude").mkdir()
+    bin_ = Path(tempfile.mkdtemp())
+    for tool in ("secret-tool", "security"):   # fake store: answers "value-of-<service>", unless the service is listed as missing
+        (bin_ / tool).write_text('#!/bin/sh\n[ -e "$FAKE_MISSING" ] && grep -qx "$3" "$FAKE_MISSING" && exit 1\necho "value-of-$3"\n')
+        os.chmod(bin_ / tool, 0o755)
+    (bin_ / "claude").write_text("#!/bin/sh\necho RAN; env | grep -E '^(AWS_|CLAUDE_CODE_USE)' | sort\n")
+    os.chmod(bin_ / "claude", 0o755)
+    (bin_ / "aws").write_text("#!/bin/sh\nexit 1\n"); os.chmod(bin_ / "aws", 0o755)
+    envp = {"PATH": f"{bin_}{os.pathsep}{os.environ['PATH']}", "AWS_PROFILE": "leak", "AWS_SESSION_TOKEN": "leak", "AWS_BEARER_TOKEN_BEDROCK": "leak"}
+    assert run(home, "profile", "add", "cc-keys", "--auth", "bedrock", "--region", "eu-west-1", "--aws-keys", env=envp).returncode == 0
+    reg = json.loads((home / ".config/claude-sync/profiles.json").read_text())
+    assert [p for p in reg["profiles"] if p["name"] == "cc-keys"][0]["aws_keys"] == "claude-sync-cc-keys"
+    rc = (home / ".zshrc").read_text()
+    assert "value-of" not in rc and "AKIA" not in rc and "claude-sync-cc-keys-key-id" in rc and "claude-sync-cc-keys-secret" in rc
+    assert subprocess.run(["zsh", "-n", str(home / ".zshrc")]).returncode == 0
+    # the launcher itself: reads both entries, exports them, and drops every other AWS credential
+    out = subprocess.run(["zsh", "-c", f"source {home}/.zshrc; cc-keys"], capture_output=True, text=True, env={**os.environ, **envp, "HOME": str(home)})
+    assert "RAN" in out.stdout and "AWS_ACCESS_KEY_ID=value-of-claude-sync-cc-keys-key-id" in out.stdout, out
+    assert "AWS_SECRET_ACCESS_KEY=value-of-claude-sync-cc-keys-secret" in out.stdout and "AWS_REGION=eu-west-1" in out.stdout and "CLAUDE_CODE_USE_BEDROCK=1" in out.stdout
+    assert "leak" not in out.stdout, out.stdout
+    # one half missing: it refuses to start Claude and says how to fix it
+    (home / "missing.txt").write_text("claude-sync-cc-keys-secret\n")
+    out = subprocess.run(["zsh", "-c", f"source {home}/.zshrc; cc-keys"], capture_output=True, text=True,
+                         env={**os.environ, **envp, "HOME": str(home), "FAKE_MISSING": str(home / "missing.txt")})
+    assert "RAN" not in out.stdout and "not found in the secret store" in out.stderr and out.returncode != 0, out
+    chk = run(home, "profile", "check", "cc-keys", env=envp).stdout
+    assert "access key ID" in chk and "secret access key" in chk and "✓" in chk
+    # exactly one sign-in method
+    r = run(home, "profile", "add", "cc-two", "--auth", "bedrock", "--region", "us-east-1", "--aws-keys", "--aws-profile", "p", env=envp)
+    assert r.returncode == 1 and "exactly one" in r.stderr and not (home / ".claude-two").exists()
+print("ok")
+
+with tempfile.TemporaryDirectory() as h6:
+    home = Path(h6).resolve()
+    (home / ".claude").mkdir()
+    bin_ = Path(tempfile.mkdtemp())
+    for tool in ("secret-tool", "security", "claude", "aws"):
+        (bin_ / tool).write_text("#!/bin/sh\nexit 1\n"); os.chmod(bin_ / tool, 0o755)
+    # Bedrock (3) > access key + secret (3) > default region > default name > create > skip both keys > skip deny rules > skip hook
+    r = subprocess.run([sys.executable, CS, "onboard"], input="\n".join(["3", "3", "", "", "y", "n", "n", "n", "n"]) + "\n", text=True, capture_output=True,
+                       env={**os.environ, "HOME": str(home), "PATH": f"{bin_}{os.pathsep}{os.environ['PATH']}"})
+    assert r.returncode == 0 and "added cc-bedrock" in r.stdout and "key-id" in r.stdout and "AWS secret access key" in r.stdout, r.stdout[-900:]
+    assert json.loads((home / ".config/claude-sync/profiles.json").read_text())["profiles"][-1]["aws_keys"] == "claude-sync-cc-bedrock"
+print("ok")

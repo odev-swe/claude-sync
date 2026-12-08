@@ -44,6 +44,27 @@ def secret_add_hint(svc):
             else f"secret-tool store --label={svc} service {svc}")
 
 
+def aws_key_svcs(base):
+    """The two keyring entries behind an access-key profile."""
+    return f"{base}-key-id", f"{base}-secret"
+
+
+def read_secret(svc):
+    """The stored secret, or None. Never printed."""
+    cmd = secret_get(svc).split()
+    if not shutil.which(cmd[0]):
+        return None
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    return r.stdout.strip() if r.returncode == 0 and r.stdout.strip() else None
+
+
+def store_secret(svc):
+    """Hidden-prompt store into Keychain / the system keyring. True when it worked."""
+    cmd = (["security", "add-generic-password", "-U", "-s", svc, "-a", os.environ.get("USER", "claude"), "-w"] if MAC
+           else ["secret-tool", "store", f"--label={svc}", "service", svc])
+    return subprocess.run(cmd).returncode == 0
+
+
 def missing_hint(svc):
     """secret_add_hint, escaped for use inside a double-quoted echo in a launcher."""
     return secret_add_hint(svc).replace('"', '\\"')
@@ -1338,7 +1359,7 @@ def save_registry(reg):
 def launcher(p):
     """zsh function for a generated profile. Secrets are read from Keychain at launch, never stored here.
     Every value is validated to a safe character set, so nothing can inject shell code."""
-    for field in ("name", "dir", "region", "aws_profile", "keychain"):
+    for field in ("name", "dir", "region", "aws_profile", "keychain", "aws_keys"):
         v = p.get(field)
         if v is not None and (not SAFE_ARG.fullmatch(v.replace("~", "", 1)) or v.startswith("-")):
             raise ValueError(f"unsafe {field}: {v!r}")
@@ -1352,6 +1373,12 @@ def launcher(p):
                 f'    echo "No \'{svc}\' in the secret store. Add it: {missing_hint(svc)}" >&2\n    return 1\n  }}\n'
                 f'  env {unset} CLAUDE_CONFIG_DIR="{d}" ANTHROPIC_API_KEY="$key" claude "$@"\n}}')
     region = f'AWS_REGION="{p["region"]}"'
+    if p.get("aws_keys"):
+        kid, sec = aws_key_svcs(p["aws_keys"])
+        return (f'{n}() {{\n  local akid skey\n  akid=$({secret_get(kid)} 2>/dev/null) && skey=$({secret_get(sec)} 2>/dev/null) || {{\n'
+                f'    echo "AWS access key not found in the secret store. Add both: {missing_hint(kid)}  and  {missing_hint(sec)}" >&2\n    return 1\n  }}\n'
+                f'  env {unset} -u AWS_PROFILE -u AWS_BEARER_TOKEN_BEDROCK -u AWS_SESSION_TOKEN CLAUDE_CONFIG_DIR="{d}" CLAUDE_CODE_USE_BEDROCK=1 {region} '
+                f'AWS_ACCESS_KEY_ID="$akid" AWS_SECRET_ACCESS_KEY="$skey" claude "$@"\n}}')
     if p.get("keychain"):
         svc = p["keychain"]
         return (f'{n}() {{\n  local token\n  token=$({secret_get(svc)} 2>/dev/null) || {{\n'
@@ -1460,6 +1487,7 @@ def profile_add(args, reg):
     ap.add_argument("--region")
     ap.add_argument("--aws-profile")
     ap.add_argument("--keychain")
+    ap.add_argument("--aws-keys", action="store_true", help="AWS access key + secret kept in Keychain / the system keyring")
     ap.add_argument("--dir")
     a = ap.parse_args(args)
     if not re.fullmatch(r"[a-z][a-z0-9-]{1,30}", a.name):
@@ -1471,15 +1499,15 @@ def profile_add(args, reg):
     if shutil.which(a.name) or (ZSHRC.exists() and re.search(rf"^\s*{re.escape(a.name)}\s*\(\)", ZSHRC.read_text(), re.M)):
         print(f"`{a.name}` is already a command or shell function; pick another name", file=sys.stderr)
         return 1
-    if a.auth == "bedrock" and (not a.region or bool(a.aws_profile) == bool(a.keychain)):
-        print("bedrock needs --region and exactly one of --aws-profile or --keychain (a bearer token's Keychain service)", file=sys.stderr)
+    if a.auth == "bedrock" and (not a.region or sum(map(bool, (a.aws_profile, a.keychain, a.aws_keys))) != 1):
+        print("bedrock needs --region and exactly one of --aws-profile, --keychain (a bearer token's Keychain service) or --aws-keys (access key + secret in the keyring)", file=sys.stderr)
         return 1
     for field in ("region", "aws_profile", "keychain", "dir"):
         v = getattr(a, field)
         if v is not None and (not SAFE_ARG.fullmatch(v.replace("~", "", 1)) or v.startswith("-")):
             print(f"--{field.replace('_', '-')}: only letters, digits and . _ @ : / + - are allowed", file=sys.stderr)
             return 1
-    problems = preflight(a.auth, a.keychain or (f"claude-sync-{a.name}" if a.auth == "api-key" else None), a.aws_profile)
+    problems = preflight(a.auth, a.keychain or (f"claude-sync-{a.name}" if a.auth == "api-key" or a.aws_keys else None), a.aws_profile)
     if problems:
         print("Nothing was changed. Fix this first:", file=sys.stderr)
         for m in problems:
@@ -1500,7 +1528,7 @@ def profile_add(args, reg):
         p["keychain"] = a.keychain or f"claude-sync-{a.name}"
     if a.auth == "bedrock":
         p["region"] = a.region
-        p.update({"aws_profile": a.aws_profile} if a.aws_profile else {"keychain": a.keychain})
+        p.update({"aws_profile": a.aws_profile} if a.aws_profile else {"aws_keys": f"claude-sync-{a.name}"} if a.aws_keys else {"keychain": a.keychain})
 
     created = not d.exists()
     before_reg = json.loads(json.dumps(reg))
@@ -1551,6 +1579,12 @@ def _profile_added(a, p, d, already, plugins_on):
     print("  1. open a new terminal (or `source ~/.zshrc`)")
     if a.auth == "subscription":
         print(f"  2. run `{a.name}`, then `/login` and pick your Claude.ai account")
+    elif p.get("aws_keys"):
+        kid, sec = aws_key_svcs(p["aws_keys"])
+        print("  2. store the AWS access key ID and secret (each prompts; nothing lands in shell history):")
+        print(f"     {secret_add_hint(kid)}   <- the access key ID")
+        print(f"     {secret_add_hint(sec)}   <- the secret access key")
+        print(f"  3. run `{a.name}`")
     elif a.auth == "api-key" or p.get("keychain"):
         print(f"  2. store the {'API key' if a.auth == 'api-key' else 'Bedrock bearer token'} (it prompts; nothing lands in shell history):")
         print(f"     {secret_add_hint(p['keychain'])}")
@@ -1597,6 +1631,9 @@ def profile_check(name=None):
             cmd = secret_get(p["keychain"]).split()
             found = bool(shutil.which(cmd[0])) and subprocess.run(cmd, capture_output=True).returncode == 0
             checks.append((f"{'Keychain' if MAC else 'Keyring'} item {p['keychain']}", found))
+        if p.get("aws_keys"):
+            for svc, what in zip(aws_key_svcs(p["aws_keys"]), ("access key ID", "secret access key")):
+                checks.append((f"{'Keychain' if MAC else 'Keyring'} item {svc} ({what})", read_secret(svc) is not None))
         if p.get("aws_profile"):
             checks.append((f"AWS profile {p['aws_profile']} in ~/.aws/config", p["aws_profile"] in aws_profiles()))
             if shutil.which("aws"):
@@ -1648,7 +1685,8 @@ def onboard(answers=None):
         print("\nHow does this Bedrock profile authenticate?")
         print("  1  an AWS CLI profile (SSO or keys in ~/.aws), like cc")
         print("  2  a Bedrock API key (bearer token) kept in Keychain, like cc-enterprise")
-        how = ask("Choose 1 or 2", "1", ["1", "2"])
+        print("  3  an AWS access key ID + secret, kept in " + ("Keychain" if MAC else "the system keyring"))
+        how = ask("Choose 1, 2 or 3", "1", ["1", "2", "3"])
         if how == "1":
             listed = list(profs)
             if listed:
@@ -1672,7 +1710,7 @@ def onboard(answers=None):
         suggested += "2"
     name = ask("\nName (it becomes the command you type)", suggested)
     if auth == "bedrock" and "--aws-profile" not in args:
-        args += ["--keychain", f"claude-sync-{name}"]
+        args += ["--aws-keys"] if how == "3" else ["--keychain", f"claude-sync-{name}"]
 
     preview = {"name": name, "dir": f"~/.claude-{re.sub(r'^cc-', '', name)}", "auth": auth}
     if auth == "api-key":
@@ -1681,9 +1719,11 @@ def onboard(answers=None):
         preview["region"] = args[args.index("--region") + 1]
         if "--aws-profile" in args:
             preview["aws_profile"] = args[args.index("--aws-profile") + 1]
+        elif "--aws-keys" in args:
+            preview["aws_keys"] = f"claude-sync-{name}"
         else:
             preview["keychain"] = args[args.index("--keychain") + 1]
-    problems = preflight(auth, preview.get("keychain"), preview.get("aws_profile"))
+    problems = preflight(auth, preview.get("keychain") or preview.get("aws_keys"), preview.get("aws_profile"))
     if problems:
         print("\nCan't set this profile up yet. Nothing was changed. Fix this first:")
         for m in problems:
@@ -1698,21 +1738,20 @@ def onboard(answers=None):
     if profile_add([name, "--auth", auth] + args, registry()) != 0:
         return 1
 
-    svc = preview.get("keychain")
-    if svc:
-        what = "API key" if auth == "api-key" else "Bedrock API key"
-        store = "Keychain" if MAC else "the system keyring"
+    wanted = [(svc, what) for svc, what in (
+        [(preview["keychain"], "API key" if auth == "api-key" else "Bedrock API key")] if preview.get("keychain") else
+        list(zip(aws_key_svcs(preview["aws_keys"]), ("AWS access key ID", "AWS secret access key"))) if preview.get("aws_keys") else [])]
+    store = "Keychain" if MAC else "the system keyring"
+    for svc, what in wanted:
         if ask(f"\nStore the {what} in {store} now? It prompts twice, input hidden (y/n)", "y", ["y", "n", "Y", "N"]).lower() == "y":
             if feed is not None:
                 print("  (skipped in this run)")
             elif not MAC and not shutil.which("secret-tool"):
                 print("  `secret-tool` (libsecret-tools) isn't installed; install it, then run the command above")
             else:
-                r = subprocess.run(["security", "add-generic-password", "-U", "-s", svc, "-a", os.environ.get("USER", "claude"), "-w"] if MAC
-                                   else ["secret-tool", "store", f"--label={svc}", "service", svc])
-                print("  stored" if r.returncode == 0 else "  not stored; run the command above later")
+                print("  stored" if store_secret(svc) else f"  not stored; run later: {secret_add_hint(svc)}")
     reg_entry = next((p for p in registry()["profiles"] if p["name"] == name), {})
-    bed = (reg_entry["region"], reg_entry.get("aws_profile")) if reg_entry.get("auth") == "bedrock" else None
+    bed = (reg_entry["region"], reg_entry.get("aws_profile"), reg_entry.get("aws_keys")) if reg_entry.get("auth") == "bedrock" else None
     security_step(name, Path(reg_entry["dir"]).expanduser(), ask, bed)
     print("\nChecking the new profile:")
     profile_check(name)
@@ -1786,15 +1825,23 @@ def add_deny_rules(name, f):
     return len(missing)
 
 
-def bedrock_logging(region, aws_profile=None):
+def bedrock_logging(region, aws_profile=None, aws_keys=None):
     """('on'|'off'|'unknown', detail). Asks AWS whether model invocation logging is configured in this region."""
     if not shutil.which("aws"):
         return "unknown", "the AWS CLI isn't installed"
     cmd = ["aws", "bedrock", "get-model-invocation-logging-configuration", "--region", region, "--output", "json"]
     if aws_profile:
         cmd += ["--profile", aws_profile]
+    env = None
+    if aws_keys:  # access-key profile: hand the stored keys to this one AWS call only
+        kid, sec = (read_secret(x) for x in aws_key_svcs(aws_keys))
+        if not (kid and sec):
+            return "unknown", "the access key isn't stored yet"
+        env = {**os.environ, "AWS_ACCESS_KEY_ID": kid, "AWS_SECRET_ACCESS_KEY": sec}
+        for v in ("AWS_PROFILE", "AWS_SESSION_TOKEN"):
+            env.pop(v, None)
     try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=30, env=env)
     except (OSError, subprocess.TimeoutExpired) as exc:
         return "unknown", str(exc)[:100]
     if r.returncode != 0:
@@ -1829,7 +1876,7 @@ def profile_bedrock(name, d, settings):
     if reg.get("auth") != "bedrock" and str(env.get("CLAUDE_CODE_USE_BEDROCK", "")).lower() not in ("1", "true"):
         return None
     region = reg.get("region") or env.get("AWS_REGION") or env.get("AWS_DEFAULT_REGION") or os.environ.get("AWS_REGION") or "us-east-1"
-    return region, reg.get("aws_profile") or env.get("AWS_PROFILE")
+    return region, reg.get("aws_profile") or env.get("AWS_PROFILE"), reg.get("aws_keys")
 
 
 def hook_on(settings):
