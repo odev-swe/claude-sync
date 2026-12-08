@@ -13,7 +13,7 @@ As a plugin:
 
 ## What it touches
 
-Everything is local; nothing is sent anywhere. It reads and writes under `~/.claude*` (sessions, memory, `settings.json`), `~/.claude-sync*` (registry, backups, archive) and a marked block in `~/.zshrc` (or `~/.bashrc`). Commands that change things (`tidy`, `mirror`, `redact`) do a dry run first and need `--apply`. `redact` keeps no backup. `settings` backs up each file before editing.
+Everything is local; nothing is sent anywhere. It reads and writes under `~/.claude*` (sessions, memory, `settings.json`), `~/.config/claude-sync/` (registry, backups, archive, cache; or `$XDG_CONFIG_HOME/claude-sync`) and a marked block in `~/.zshrc` (or `~/.bashrc`). Commands that change things (`tidy`, `mirror`, `redact`) do a dry run first and need `--apply`. `redact` keeps no backup. `settings` backs up each file before editing.
 
 ## Safety
 

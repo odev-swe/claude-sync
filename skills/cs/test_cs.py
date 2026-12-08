@@ -5,6 +5,14 @@ from pathlib import Path
 CS = Path(__file__).with_name("cs.py")
 
 
+os.environ.pop("XDG_CONFIG_HOME", None)  # the suite must never touch the real config folder
+STUBS = tempfile.mkdtemp()  # fake claude / secret-tool / aws so the preflight passes on any machine
+for _n in ("claude", "secret-tool", "security", "aws"):
+    Path(STUBS, _n).write_text("#!/bin/sh\nexit 1\n")
+    os.chmod(Path(STUBS, _n), 0o755)
+os.environ["PATH"] = STUBS + os.pathsep + os.environ["PATH"]
+
+
 def run(home, *args, env=None):
     e = {**os.environ, "HOME": str(home), **(env or {})}
     return subprocess.run([sys.executable, CS, *args], env=e, capture_output=True, text=True)
@@ -13,19 +21,19 @@ def run(home, *args, env=None):
 with tempfile.TemporaryDirectory() as h:
     home = Path(h).resolve()
     folder = home / "work" / "repo.x"
-    folder.mkdir(parents=True)
+    folder.mkdir(parents=True, exist_ok=True)
     k = re.sub(r"[^a-zA-Z0-9]", "-", str(folder))
     # the default registry is a single profile; this suite also exercises a second one
-    (home / ".claude-sync").mkdir()
-    (home / ".claude-sync/profiles.json").write_text(json.dumps({"profiles": [
+    (home / ".config/claude-sync").mkdir(parents=True, exist_ok=True)
+    (home / ".config/claude-sync/profiles.json").write_text(json.dumps({"profiles": [
         {"name": "cc", "dir": "~/.claude", "auth": "bedrock", "launcher": "manual"},
         {"name": "cc-enterprise", "dir": "~/.claude-enterprise", "auth": "bedrock", "launcher": "manual"}]}))
     o, e = home / ".claude/projects" / k, home / ".claude-enterprise/projects" / k
     for b, sid in ((o, "a"), (e, "b")):
-        (b / "memory").mkdir(parents=True)
+        (b / "memory").mkdir(parents=True, exist_ok=True)
         (b / f"{sid}.jsonl").write_text(f'{{"cwd":"{folder}"}}\n')
         (b / "memory" / "MEMORY.md").write_text(f"- from {sid}\n")
-    (e / "b" / "subagents").mkdir(parents=True)
+    (e / "b" / "subagents").mkdir(parents=True, exist_ok=True)
     # session copied across, then continued on the enterprise side: longer copy must win
     (o / "c.jsonl").write_text("1\n")
     (e / "c.jsonl").write_text("1\n2\n")
@@ -46,12 +54,12 @@ with tempfile.TemporaryDirectory() as h:
     assert e.is_symlink() and e.resolve() == o.resolve()
     assert {p.name for p in o.iterdir()} == {"a.jsonl", "b.jsonl", "c.jsonl", "b", "memory"}
     assert (o / "c.jsonl").read_text() == "1\n2\n"
-    assert len(list((home / ".claude-sync-backups").glob("*.tgz"))) == 1
+    assert len(list((home / ".config/claude-sync/backups").glob("*.tgz"))) == 1
     assert "linked" in run(home, "badge", folder, env={"CLAUDE_CONFIG_DIR": str(home / ".claude-enterprise")}).stdout
     assert run(home, "enable", folder).stdout.startswith("already linked")
 
     # backups: keep the newest KEEP_BACKUPS for this folder, never touch a longer key's backups
-    bk = home / ".claude-sync-backups"
+    bk = home / ".config/claude-sync/backups"
     for i in range(7):
         (bk / f"{k}-2020010{i}-000000.tgz").write_text("x")
     (bk / f"{k}-tofu-20200101-000000.tgz").write_text("x")
@@ -76,7 +84,7 @@ with tempfile.TemporaryDirectory() as h:
         f = home / "work" / name; f.mkdir()
         kk = re.sub(r"[^a-zA-Z0-9]", "-", str(f))
         for b, sid, m in ((home / ".claude/projects" / kk, "x1111111", mem_cc), (home / ".claude-enterprise/projects" / kk, "y2222222", mem_ent)):
-            (b / "memory").mkdir(parents=True)
+            (b / "memory").mkdir(parents=True, exist_ok=True)
             (b / f"{sid}.jsonl").write_text(f'{{"cwd":"{f}"}}\n')
             (b / "memory" / "MEMORY.md").write_text(m)
         return home / ".claude-enterprise/projects" / kk
@@ -110,7 +118,7 @@ with tempfile.TemporaryDirectory() as h:
     spent = o / "spend1111.jsonl"
     spent.write_text("\n".join([msg("m1"), msg("m1"), msg("m2"), json.dumps({"type": "assistant", "timestamp": "2020-01-02T03:04:05Z", "message": {"id": "s", "model": "<synthetic>", "usage": {"input_tokens": 9}}})]) + "\n")
     assert cs.session_usage(spent) == {"2020-W01": {"claude-opus-5-5": [2000000, 0, 0, 0]}}
-    (home / ".claude-enterprise/session-env/spend1111").mkdir(parents=True)
+    (home / ".claude-enterprise/session-env/spend1111").mkdir(parents=True, exist_ok=True)
     r = run(home, "spend")
     assert r.returncode == 0 and "2020-W01" in r.stdout and "$8.00" in r.stdout, r
     assert r.stdout.split("2020-W01")[1].split()[:2] == ["–", "$8.00"], r.stdout  # cc –, enterprise $8.00
@@ -125,7 +133,7 @@ with tempfile.TemporaryDirectory() as h:
     r = run(home, "tidy")
     assert "empty111" in r.stdout and "real1111" not in r.stdout and empty.exists(), r
     assert run(home, "tidy", "--apply").returncode == 0 and not empty.exists() and real.exists()
-    assert list((home / ".claude-sync-archive").rglob("empty111.jsonl"))
+    assert list((home / ".config/claude-sync/archive").rglob("empty111.jsonl"))
 
     # ---- mirror: one-sided skills get linked into the other profile; same-name copies are left alone
     for d, n in ((".claude", "onlycc"), (".claude-enterprise", "onlyent"), (".claude", "both"), (".claude-enterprise", "both")):
@@ -198,12 +206,12 @@ with tempfile.TemporaryDirectory() as h:
     assert call("/save", {"profile": "cc", "text": "[1]"}, ok_h)[0] == 400
     code, out = call("/save", {"profile": "cc", "text": '{"model": "sonnet"}'}, ok_h)
     assert code == 200 and json.loads((home / ".claude/settings.json").read_text()) == {"model": "sonnet"}, out
-    assert list((home / ".claude-sync-backups").glob("settings-cc-*.json"))
+    assert list((home / ".config/claude-sync/backups").glob("settings-cc-*.json"))
     assert call("/done", {}, ok_h)[0] == 200 and srv.wait(timeout=10) == 0
 
     # ---- profiles: add one of each kind, launchers parse, linked folders and skills follow, N-way enable
     assert run(home, "profile", "add", "cc-max", "--auth", "subscription").returncode == 0
-    reg = json.loads((home / ".claude-sync/profiles.json").read_text())
+    reg = json.loads((home / ".config/claude-sync/profiles.json").read_text())
     assert [p["name"] for p in reg["profiles"]] == ["cc", "cc-enterprise", "cc-max"]
     mx = home / ".claude-max"
     assert "ANTHROPIC_DEFAULT_OPUS_MODEL" not in (mx / "settings.json").read_text()
@@ -220,7 +228,7 @@ with tempfile.TemporaryDirectory() as h:
     tri = home / "work" / "tri"; tri.mkdir()
     tk = re.sub(r"[^a-zA-Z0-9]", "-", str(tri))
     for d, sid in ((".claude", "dd111111"), (".claude-enterprise", "dd222222"), (".claude-max", "dd333333")):
-        (home / d / "projects" / tk).mkdir(parents=True)
+        (home / d / "projects" / tk).mkdir(parents=True, exist_ok=True)
         (home / d / "projects" / tk / f"{sid}.jsonl").write_text(f'{{"cwd":"{tri}"}}\n')
     assert "max 1" in run(home, "status").stdout
     assert run(home, "enable", tri).returncode == 0
@@ -243,15 +251,37 @@ with tempfile.TemporaryDirectory() as h:
     def wizard(answers):
         return subprocess.run([sys.executable, CS, "onboard"], input="\n".join(answers) + "\n", text=True, capture_output=True,
                               env={**os.environ, "HOME": str(home)})
-    r = wizard(["1", "", "y"])                       # Claude.ai login, default name (cc-max is taken -> cc-max2)
+    r = wizard(["1", "", "y", "n", "n"])                       # Claude.ai login, default name (cc-max is taken -> cc-max2)
     assert r.returncode == 0 and "added cc-max2" in r.stdout and "cc-max2() {" in r.stdout, r.stdout[-800:]
-    r = wizard(["2", "cc-console", "y", "n"])         # API key, own name, skip storing the key
+    r = wizard(["2", "cc-console", "y", "n", "y", "n"])         # API key, own name, skip storing the key
     assert r.returncode == 0 and "item claude-sync-cc-console" in r.stdout, r.stdout[-800:]
     assert "nothing changed" in wizard(["1", "cc-nope", "n"]).stdout and not (home / ".claude-nope").exists()
     assert subprocess.run(["zsh", "-n", str(home / ".zshrc")]).returncode == 0
     assert "✓ config folder" in run(home, "profile", "check", "cc-max2").stdout
+    assert "Security check" in r.stdout and "added 7 deny rule(s)" in r.stdout, r.stdout[-600:]
+    cons = json.loads((home / ".claude-console/settings.json").read_text())
+    assert set(cons["permissions"]["deny"]) >= {"Read(./.env)", "Read(~/.ssh/**)"}
+    # audit: unprotected profiles are flagged, --apply fixes them, and a second run is clean
+    r = run(home, "security")
+    assert r.returncode == 0 and "deny rules missing" in r.stdout and "auto-redact hook off" in r.stdout, r.stdout
+    r = run(home, "security", "--apply")
+    assert r.returncode == 0 and "added" in r.stdout and "hook installed" in r.stdout, r.stdout
+    r = run(home, "security")
+    assert "missing" not in r.stdout and "hook off" not in r.stdout and "thing(s) to fix" not in r.stdout, r.stdout
+    sj = json.loads((home / ".claude/settings.json").read_text())
+    assert sj["permissions"]["deny"].count("Read(./.env)") == 1   # never duplicated
     assert run(home, "profile", "remove", "cc-eu").returncode == 0 and "cc-eu()" not in (home / ".zshrc").read_text()
     assert run(home, "profile", "remove", "cc").returncode == 1   # the owner stays
+
+    # preflight: a missing tool stops everything before a single file is written
+    nopath = {"PATH": "/usr/bin:/bin"}
+    before = sorted(p.name for p in home.iterdir())
+    bare = Path(tempfile.mkdtemp())  # a PATH with no claude, no secret tool, no aws
+    r = run(home, "profile", "add", "cc-nokey", "--auth", "api-key", env={"PATH": str(bare)})
+    assert r.returncode == 1 and "Nothing was changed" in r.stderr and "isn't installed" in r.stderr and "isn't on your PATH" in r.stderr, r
+    assert sorted(p.name for p in home.iterdir()) == before and not (home / ".claude-nokey").exists()
+    assert "cc-nokey" not in (home / ".config/claude-sync/profiles.json").read_text()
+    assert "cc-nokey" not in (home / ".zshrc").read_text()
 
     # secrets never reach the browser page
     sys.path.insert(0, str(CS.parent))
@@ -276,7 +306,7 @@ with tempfile.TemporaryDirectory() as h3:
     r = run(Path(h3), "help")
     assert r.returncode == 0 and r.stdout.startswith("# claude-sync cheat sheet")
     listed = set(re.findall(r"(?:/cs|cs\.py) ([a-z-]+)", r.stdout)) - {"help"}
-    known = {"status", "enable", "disable", "resume", "onboard", "profile", "scan", "redact", "hooks", "browser", "settings", "spend", "tidy", "mirror"}
+    known = {"status", "enable", "disable", "resume", "onboard", "profile", "scan", "redact", "hooks", "browser", "settings", "spend", "tidy", "mirror", "security"}
     assert listed <= known, listed - known
     for c in listed:   # every listed command is dispatched (unknown ones print usage and exit 1)
         src = CS.read_text()
@@ -299,7 +329,7 @@ with tempfile.TemporaryDirectory() as h2:
         return b
     w = home / "w"; w.mkdir()
     # #1 profiles dir symlinked to the owner's: enable must not delete anything
-    (home / ".claude/projects").mkdir(parents=True)
+    (home / ".claude/projects").mkdir(parents=True, exist_ok=True)
     (home / ".claude-enterprise").mkdir()
     (home / ".claude-enterprise/projects").symlink_to(home / ".claude/projects")
     f1 = w / "one"; f1.mkdir()
@@ -308,8 +338,8 @@ with tempfile.TemporaryDirectory() as h2:
     assert (b1 / "s1.jsonl").exists() and not b1.is_symlink(), r
     (home / ".claude-enterprise/projects").unlink(); (home / ".claude-enterprise/projects").mkdir()
     # #2 three profiles, two different continuations of one session: must stop, not drop one
-    (home / ".claude-sync").mkdir()
-    (home / ".claude-sync/profiles.json").write_text(json.dumps({"profiles": [
+    (home / ".config/claude-sync").mkdir(parents=True, exist_ok=True)
+    (home / ".config/claude-sync/profiles.json").write_text(json.dumps({"profiles": [
         {"name": "cc", "dir": "~/.claude"}, {"name": "cc-ent", "dir": "~/.claude-enterprise"}, {"name": "cc-max", "dir": "~/.claude-max"}]}))
     f2 = w / "two"; f2.mkdir()
     mk(".claude", f2, "s.jsonl", "A\n"); mk(".claude-enterprise", f2, "s.jsonl", "A\nE\n"); mk(".claude-max", f2, "s.jsonl", "A\nMMMM\n")
@@ -333,7 +363,7 @@ with tempfile.TemporaryDirectory() as h2:
     assert run(home, "resume", "abcd7777", "cc-ent").stdout.strip().endswith("cc-ent --resume abcd7777")
     assert run(home, "enable", f7).returncode == 0 and (home / ".claude-max/projects" / b7.name).is_symlink()
     # #4 settings backups: exact profile names, never prune another profile's or the one just made
-    bk = home / ".claude-sync-backups"; bk.mkdir(exist_ok=True)
+    bk = home / ".config/claude-sync/backups"; bk.mkdir(exist_ok=True)
     for i in range(10):
         (bk / f"settings-cc-ent-2020010{i}-000000.json").write_text("{}")
     (home / ".claude/settings.json").write_text('{"a": 1}\n')
@@ -356,7 +386,7 @@ with tempfile.TemporaryDirectory() as h2:
     for bad in ('{"transcript_path": 123}', '[]', 'null'):
         assert subprocess.run([sys.executable, CS, "redact-hook"], input=bad, text=True, env=env()).returncode == 0
     # #12 CRLF survives redaction
-    pc = home / ".claude/paste-cache"; pc.mkdir(parents=True)
+    pc = home / ".claude/paste-cache"; pc.mkdir(parents=True, exist_ok=True)
     crlf = pc / "x.txt"; crlf.write_bytes(b"line one\r\nkey " + ("AKIA" + "Q" * 16).encode() + b"\r\nend\r\n")
     os.utime(crlf, (1, 1))
     run(home, "redact", "--apply")
@@ -365,4 +395,45 @@ with tempfile.TemporaryDirectory() as h2:
     r = subprocess.run([sys.executable, "-c", "import cs, os; print(cs.short(os.path.expanduser('~') + 'by/x'))"], env=env(), capture_output=True, text=True, cwd=CS.parent)
     assert r.stdout.strip() == str(home) + "by/x", r
 
+print("ok")
+
+# ---- old scattered files move into ~/.config/claude-sync once, nothing overwritten
+with tempfile.TemporaryDirectory() as h4:
+    home = Path(h4).resolve()
+    (home / ".claude").mkdir()
+    (home / ".claude-sync").mkdir()
+    (home / ".claude-sync/profiles.json").write_text(json.dumps({"profiles": [{"name": "cc", "dir": "~/.claude", "auth": "subscription", "launcher": "manual"}]}))
+    (home / ".claude-sync-backups").mkdir()
+    (home / ".claude-sync-backups/x-20200101-000000.tgz").write_text("t")
+    (home / ".claude-sync-archive").mkdir()
+    (home / ".claude-sync-archive/keep.txt").write_text("a")
+    (home / ".zshrc.bak-cs-20200101-000000").write_text("old rc")
+    assert run(home, "profile", "list").returncode == 0
+    cfg = home / ".config/claude-sync"
+    assert (cfg / "profiles.json").exists() and (cfg / "backups/x-20200101-000000.tgz").exists()
+    assert (cfg / "archive/keep.txt").exists() and (cfg / "backups/.zshrc-20200101-000000").read_text() == "old rc"
+    assert not any((home / n).exists() for n in (".claude-sync", ".claude-sync-backups", ".claude-sync-archive", ".zshrc.bak-cs-20200101-000000"))
+    # a second run changes nothing, and XDG_CONFIG_HOME is honoured
+    assert run(home, "profile", "list").returncode == 0
+    (home / ".claude-sync-archive").mkdir()
+    (home / ".claude-sync-archive/more.txt").write_text("b")
+    r = run(home, "profile", "list", env={"XDG_CONFIG_HOME": str(home / "xdg")})
+    assert r.returncode == 0 and (home / "xdg/claude-sync/archive/more.txt").exists()
+
+# ---- Bedrock invocation logging: off / on / can't tell, using a fake `aws`
+sys.path.insert(0, str(CS.parent))
+import cs as _cs
+def fake_aws(body, code=0):
+    d = Path(tempfile.mkdtemp())
+    (d / "aws").write_text(f"#!/bin/sh\ncat <<'EOF2'\n{body}\nEOF2\n" + ("echo 'AccessDenied: no permission' >&2\n" if code else "") + f"exit {code}\n")
+    os.chmod(d / "aws", 0o755)
+    return str(d) + os.pathsep + os.environ["PATH"]
+_old = os.environ["PATH"]
+try:
+    os.environ["PATH"] = fake_aws("{}");                                                   assert _cs.bedrock_logging("us-west-2")[0] == "off"
+    os.environ["PATH"] = fake_aws('{"loggingConfig": {"s3Config": {"bucketName": "b"}}}'); assert _cs.bedrock_logging("us-west-2") == ("on", "s3")
+    os.environ["PATH"] = fake_aws("", 255);                                                st, why = _cs.bedrock_logging("us-west-2", "p"); assert st == "unknown" and "AccessDenied" in why
+    os.environ["PATH"] = "/nonexistent";                                                   assert _cs.bedrock_logging("us-west-2")[0] == "unknown"
+finally:
+    os.environ["PATH"] = _old
 print("ok")

@@ -1,7 +1,7 @@
 ---
 name: cs
 description: claude-sync. Share one folder's sessions and memory between the cc and cc-enterprise profiles so either can resume the other's chats. Only run when the user invokes /cs.
-argument-hint: help | enable [--all] | disable | status | browser | resume <id> | scan | redact | tidy | mirror | spend | settings | onboard | profile | hooks
+argument-hint: help | enable [--all] | disable | status | browser | resume <id> | scan | redact | tidy | mirror | spend | settings | onboard | profile | hooks | security
 disable-model-invocation: true
 ---
 
@@ -21,14 +21,15 @@ Some subcommands don't take a folder:
 
 - `/cs spend`: `python3 ${CLAUDE_PLUGIN_ROOT}/skills/cs/cs.py spend` prints estimated spend per week and per profile, plus the top folders this week. Say it's an estimate at Anthropic list prices; their Bedrock bill may differ.
 - `/cs tidy`, `/cs mirror`, `/cs redact`: run without `--apply` first (a dry run) and show the plan.
-  - `tidy` archives empty sessions to `~/.claude-sync-archive` (restorable).
+  - `tidy` archives empty sessions to `~/.config/claude-sync/archive` (restorable).
   - `mirror` links one-sided skills into the other profile. It only lists plugin and MCP drift, with the command to fix each.
   - `redact` replaces key-shaped credentials in transcripts, prompt history and paste cache. It keeps **no backup** and can't be undone.
 
   Run `--apply` only after the user says yes to that specific plan. For `redact`, remind them that rotating the keys is the real fix.
-- `/cs settings`: start `python3 ${CLAUDE_PLUGIN_ROOT}/skills/cs/cs.py settings` **in the background** (it's a local server that runs until the user presses Done, or 30 idle minutes) and give the user the URL it prints. It edits both profiles' `settings.json`, validating JSON and backing up the previous file to `~/.claude-sync-backups/`.
+- `/cs settings`: start `python3 ${CLAUDE_PLUGIN_ROOT}/skills/cs/cs.py settings` **in the background** (it's a local server that runs until the user presses Done, or 30 idle minutes) and give the user the URL it prints. It edits both profiles' `settings.json`, validating JSON and backing up the previous file to `~/.config/claude-sync/backups/`.
 
-- `/cs onboard`: set up a new profile (Claude.ai login, Anthropic API key, or another Bedrock account). The wizard is interactive, so tell the user to run it in their own terminal: `python3 ${CLAUDE_PLUGIN_ROOT}/skills/cs/cs.py onboard`. If they'd rather do it here, ask the same questions with the question tool, then run `cs.py profile add <name> --auth subscription|api-key|bedrock [--region R] [--aws-profile P | --keychain SERVICE]`. **Never ask for an API key or token in chat.** It goes into Keychain through the hidden prompt of `security add-generic-password -U -s <service> -a "$USER" -w`, which the user runs in a terminal.
+- `/cs onboard`: set up a new profile (Claude.ai login, Anthropic API key, or another Bedrock account). The wizard is interactive, so tell the user to run it in their own terminal: `python3 ${CLAUDE_PLUGIN_ROOT}/skills/cs/cs.py onboard`. If they'd rather do it here, ask the same questions with the question tool, then run `cs.py profile add <name> --auth subscription|api-key|bedrock [--region R] [--aws-profile P | --keychain SERVICE]`. **Never ask for an API key or token in chat.** It goes into the system secret store (macOS Keychain, or `secret-tool` on Linux) through a hidden prompt that the user runs in a terminal; `cs.py onboard` and `cs.py profile add` print the exact command. Both check the machine first (`claude`, the secret tool, `aws`, a writable shell rc) and change nothing if a check fails.
+- `/cs security [--apply]`: audit every profile for the common ways data gets exposed: Claude allowed to read `.env`, keys, `~/.aws` and `~/.ssh` (there is no `.claudeignore`; the real mechanism is `permissions.deny` in settings.json), the auto-redact hook being off, and **Bedrock model invocation logging being off** (then nothing records what was sent to the model). Run it without `--apply` first and show the result. `--apply` adds the deny rules and installs the hook after backing up settings; it never turns Bedrock logging on (that needs the user's AWS permissions and a private, encrypted destination, so point them to the console steps the command prints). Say plainly that deny rules stop Claude's Read tool, not a shell command.
 - `/cs hooks [install|remove|status]`: the SessionEnd hook in every profile redacts key-shaped credentials from each session as it ends. New profiles inherit it from cc's settings.
 - `/cs profile [list|check|remove <name>]`: list profiles, check that each one can launch (files, launcher, Keychain item, AWS login), or unregister one. Removing a profile leaves its files in place.
 
@@ -40,4 +41,4 @@ Show the user the script's output. Then:
   3. Show the user the merged text and what changed from each side, and **ask for approval**. Don't write until they approve.
   4. Write the approved text to **both** paths, then re-run `enable`.
 - A `.jsonl` in `CONFLICTS` is a session that was continued separately in both profiles. Don't merge transcripts. Show each copy's line count, mtime and last user prompt, ask the user which one to keep, copy it over the other, then re-run `enable`.
-- `enable` never deletes without first writing a backup to `~/.claude-sync-backups/`. Mention the backup path.
+- `enable` never deletes without first writing a backup to `~/.config/claude-sync/backups/`. Mention the backup path.

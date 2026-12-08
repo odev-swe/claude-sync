@@ -6,10 +6,11 @@ usage: cs.py enable [folder | --all] | disable [folder] | status | browser | bad
        cs.py tidy | mirror | redact   (dry run; add --apply to do it)
        cs.py onboard   (guided set-up for a new profile; run it in a terminal)
        cs.py hooks install|remove|status   (auto-redact each session when it ends)
+       cs.py security [--apply]   (audit: secret-read rules, redact hook, Bedrock invocation logging)
        cs.py profile list | check [name] | add <name> --auth subscription|api-key|bedrock [...] | remove <name>
 
 The owner profile (~/.claude) keeps the real project bucket; every other profile
-(listed in ~/.claude-sync/profiles.json) gets a symlink to it.
+(listed in ~/.config/claude-sync/profiles.json) gets a symlink to it.
 """
 import filecmp, html, json, os, re, shlex, shutil, subprocess, sys, tarfile, time
 from datetime import datetime
@@ -18,9 +19,12 @@ from pathlib import Path
 
 HOME = Path.home()
 OWNER = HOME / ".claude"
-BACKUPS = HOME / ".claude-sync-backups"
+# Everything claude-sync keeps for itself lives in one folder: ~/.config/claude-sync (or $XDG_CONFIG_HOME/claude-sync).
+# Profile config folders (~/.claude, ~/.claude-work, ...) stay where Claude Code expects them.
+CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config") / "claude-sync"
+BACKUPS = CONFIG / "backups"
 KEEP_BACKUPS = 5  # per folder
-REGISTRY = HOME / ".claude-sync" / "profiles.json"
+REGISTRY = CONFIG / "profiles.json"
 DEFAULT_PROFILES = [
     {"name": "cc", "dir": "~/.claude", "auth": "subscription", "launcher": "manual"},
 ]
@@ -218,7 +222,7 @@ def enable_key(k, folder):
         for a, b in conflicts:
             print(f"  {a}\n  {b}\n")
         return 2
-    BACKUPS.mkdir(exist_ok=True)
+    BACKUPS.mkdir(parents=True, exist_ok=True)
     backup = BACKUPS / f"{k}-{time.strftime('%Y%m%d-%H%M%S')}.tgz"
     arc = lambda b: str(b.relative_to(HOME)) if b.is_relative_to(HOME) else str(b).lstrip("/")
     with tarfile.open(backup, "w:gz") as tar:
@@ -787,7 +791,7 @@ PRICES = {
     "claude-haiku-5-5": (0.10, 0.50, 0.125, 0.01),
     "claude-haiku-4-5": (1, 5, 1.25, 0.10),
 }
-USAGE_CACHE = HOME / ".claude-sync-cache" / "usage.json"
+USAGE_CACHE = CONFIG / "cache" / "usage.json"
 
 
 def price_for(model):
@@ -868,7 +872,7 @@ def usage_table():
         for week, models in usage.items():
             for model, t in models.items():
                 rows_.append((who, k, week, model, t))
-    USAGE_CACHE.parent.mkdir(exist_ok=True)
+    USAGE_CACHE.parent.mkdir(parents=True, exist_ok=True)
     USAGE_CACHE.write_text(json.dumps(fresh))
     return rows_
 
@@ -925,7 +929,7 @@ def fmt_tok(n):
 
 # ---------------------------------------------------------------- tidy
 
-ARCHIVE = HOME / ".claude-sync-archive"
+ARCHIVE = CONFIG / "archive"
 
 
 def is_empty_session(s):
@@ -1247,7 +1251,7 @@ def settings_server(open_browser=True, idle_minutes=30):
 
 @lru_cache(maxsize=None)
 def profiles():
-    """[(name, config dir)] with the owner (~/.claude) first. Read from ~/.claude-sync/profiles.json.
+    """[(name, config dir)] with the owner (~/.claude) first. Read from ~/.config/claude-sync/profiles.json.
     A profile whose dir resolves to one already listed is skipped (it would merge a bucket into itself)."""
     reg = load(REGISTRY).get("profiles") or DEFAULT_PROFILES
     out, seen = [], set()
@@ -1326,7 +1330,7 @@ def registry():
 
 
 def save_registry(reg):
-    REGISTRY.parent.mkdir(exist_ok=True)
+    REGISTRY.parent.mkdir(parents=True, exist_ok=True)
     REGISTRY.write_text(json.dumps(reg, indent=2) + "\n")
     profiles.cache_clear()
 
@@ -1390,8 +1394,9 @@ def write_launchers(reg):
     if new != text:
         if ZSHRC.exists():
             stamp = time.strftime("%Y%m%d-%H%M%S")
-            shutil.copy2(ZSHRC, HOME / f".zshrc.bak-cs-{stamp}")
-            for old in sorted(HOME.glob(".zshrc.bak-cs-2*"))[:-5]:
+            BACKUPS.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(ZSHRC, BACKUPS / f"{ZSHRC.name}-{stamp}")
+            for old in sorted(BACKUPS.glob(f"{ZSHRC.name}-2*"))[:-5]:
                 old.unlink()
         (ZSHRC.resolve() if ZSHRC.is_symlink() else ZSHRC).write_text(new)
 
@@ -1428,6 +1433,25 @@ def profile_cmd(args):
     return 1
 
 
+def preflight(auth, keychain=None, aws_profile=None):
+    """Everything a new profile needs on this machine, checked BEFORE anything is written.
+    Returns a list of problems (empty = good to go)."""
+    bad = []
+    if not shutil.which("claude"):
+        bad.append("`claude` isn't on your PATH, so the launcher couldn't start anything. Install Claude Code first.")
+    if keychain:
+        tool = "security" if MAC else "secret-tool"
+        if not shutil.which(tool):
+            bad.append(f"`{tool}` isn't installed, so the key can't be stored." +
+                       ("" if MAC else " Install it (Debian/Ubuntu: `sudo apt install libsecret-tools`; Fedora: `sudo dnf install libsecret`), then run this again."))
+    if aws_profile and not shutil.which("aws"):
+        bad.append("the AWS CLI (`aws`) isn't installed, which AWS-profile logins need.")
+    rc = ZSHRC if ZSHRC.exists() else ZSHRC.parent
+    if not os.access(rc, os.W_OK):
+        bad.append(f"{short(str(ZSHRC))} isn't writable, so the launcher can't be added.")
+    return bad
+
+
 def profile_add(args, reg):
     import argparse
     ap = argparse.ArgumentParser(prog="cs.py profile add")
@@ -1455,6 +1479,12 @@ def profile_add(args, reg):
         if v is not None and (not SAFE_ARG.fullmatch(v.replace("~", "", 1)) or v.startswith("-")):
             print(f"--{field.replace('_', '-')}: only letters, digits and . _ @ : / + - are allowed", file=sys.stderr)
             return 1
+    problems = preflight(a.auth, a.keychain or (f"claude-sync-{a.name}" if a.auth == "api-key" else None), a.aws_profile)
+    if problems:
+        print("Nothing was changed. Fix this first:", file=sys.stderr)
+        for m in problems:
+            print(f"  - {m}", file=sys.stderr)
+        return 1
     d = Path(a.dir).expanduser() if a.dir else HOME / f".claude-{re.sub(r'^cc-', '', a.name)}"
     if zshrc_problem():
         print(zshrc_problem(), file=sys.stderr)
@@ -1472,7 +1502,25 @@ def profile_add(args, reg):
         p["region"] = a.region
         p.update({"aws_profile": a.aws_profile} if a.aws_profile else {"keychain": a.keychain})
 
-    # settings: start from the owner's, minus auth/model env that only makes sense on Bedrock
+    created = not d.exists()
+    before_reg = json.loads(json.dumps(reg))
+    try:
+        plugins_on, already = _profile_files(a, p, d, reg)
+    except BaseException as exc:  # any failure: leave nothing half-made behind
+        if created:
+            shutil.rmtree(d, ignore_errors=True)
+        save_registry(before_reg)
+        try:
+            write_launchers(before_reg)
+        except Exception:
+            pass
+        print(f"Failed ({exc}). Rolled back; nothing was added.", file=sys.stderr)
+        return 1
+    return _profile_added(a, p, d, already, plugins_on)
+
+
+def _profile_files(a, p, d, reg):
+    """Create the config folder, share skills and folders, register and write the launcher."""
     d.mkdir(parents=True, exist_ok=True)
     s = load(OWNER / "settings.json")
     plugins_on = [n for n, on in s.pop("enabledPlugins", {}).items() if on]
@@ -1492,7 +1540,10 @@ def profile_add(args, reg):
     for k in already:
         (d / "projects" / k).symlink_to(OWNER / "projects" / k)
     write_launchers(reg)
+    return plugins_on, already
 
+
+def _profile_added(a, p, d, already, plugins_on):
     print(f"added {a.name}  ({a.auth}, {short(str(d))})")
     print(f"  settings copied from {owner_name()}" + ("" if a.auth == "bedrock" else " (Bedrock model and auth env removed)"))
     print(f"  {len(already)} linked folder(s) shared, skills linked, launcher `{a.name}` written to ~/.zshrc")
@@ -1632,6 +1683,12 @@ def onboard(answers=None):
             preview["aws_profile"] = args[args.index("--aws-profile") + 1]
         else:
             preview["keychain"] = args[args.index("--keychain") + 1]
+    problems = preflight(auth, preview.get("keychain"), preview.get("aws_profile"))
+    if problems:
+        print("\nCan't set this profile up yet. Nothing was changed. Fix this first:")
+        for m in problems:
+            print(f"  - {m}")
+        return 1
     print(f"\nThis adds `{name}` with config in {preview['dir']}, settings copied from {owner_name()},")
     print("your linked folders and skills shared, and this launcher in ~/.zshrc:\n")
     print("  " + launcher(preview).replace("\n", "\n  ") + "\n")
@@ -1644,7 +1701,8 @@ def onboard(answers=None):
     svc = preview.get("keychain")
     if svc:
         what = "API key" if auth == "api-key" else "Bedrock API key"
-        if ask(f"\nStore the {what} in {"Keychain" if MAC else "the system keyring"} now? It prompts twice, input hidden (y/n)", "y", ["y", "n", "Y", "N"]).lower() == "y":
+        store = "Keychain" if MAC else "the system keyring"
+        if ask(f"\nStore the {what} in {store} now? It prompts twice, input hidden (y/n)", "y", ["y", "n", "Y", "N"]).lower() == "y":
             if feed is not None:
                 print("  (skipped in this run)")
             elif not MAC and not shutil.which("secret-tool"):
@@ -1653,6 +1711,9 @@ def onboard(answers=None):
                 r = subprocess.run(["security", "add-generic-password", "-U", "-s", svc, "-a", os.environ.get("USER", "claude"), "-w"] if MAC
                                    else ["secret-tool", "store", f"--label={svc}", "service", svc])
                 print("  stored" if r.returncode == 0 else "  not stored; run the command above later")
+    reg_entry = next((p for p in registry()["profiles"] if p["name"] == name), {})
+    bed = (reg_entry["region"], reg_entry.get("aws_profile")) if reg_entry.get("auth") == "bedrock" else None
+    security_step(name, Path(reg_entry["dir"]).expanduser(), ask, bed)
     print("\nChecking the new profile:")
     profile_check(name)
     print(f"\nOpen a new terminal (or `source ~/.zshrc`) and run `{name}`.")
@@ -1672,7 +1733,7 @@ def backup_settings(name, f):
     """Copy a profile's settings.json aside before changing it; keep the newest 10 per profile."""
     if not f.is_file():
         return None
-    BACKUPS.mkdir(exist_ok=True)
+    BACKUPS.mkdir(parents=True, exist_ok=True)
     stamp = time.strftime("%Y%m%d-%H%M%S") + f"-{time.time_ns() % 1_000_000:06d}"
     dest = BACKUPS / f"settings-{name}-{stamp}.json"
     shutil.copy2(f, dest)
@@ -1693,12 +1754,187 @@ def write_json_atomic(f, data):
 
 
 
+# ---------------------------------------------------------------- security
+
+# Claude Code has no .claudeignore file; the mechanism is permissions.deny in settings.json.
+# These stop Claude's own Read tool. A shell command (`cat .env`) is a separate permission, so this is a
+# guardrail, not a sandbox.
+DENY_RULES = ["Read(./.env)", "Read(./.env.*)", "Read(**/*.pem)", "Read(**/*.key)",
+              "Read(./secrets/**)", "Read(~/.aws/**)", "Read(~/.ssh/**)"]
+
+
+def deny_missing(settings):
+    perms = settings.get("permissions")
+    have = perms.get("deny", []) if isinstance(perms, dict) else []
+    return [r for r in DENY_RULES if r not in have] if isinstance(have, list) else list(DENY_RULES)
+
+
+def add_deny_rules(name, f):
+    """Add the missing deny rules to one settings.json (backed up first). Returns how many were added."""
+    try:
+        s = json.loads(f.read_text()) if f.is_file() else {}
+    except (OSError, ValueError):
+        return 0
+    perms = s.setdefault("permissions", {})
+    if not isinstance(perms, dict) or not isinstance(perms.setdefault("deny", []), list):
+        return 0
+    missing = deny_missing(s)
+    if missing:
+        backup_settings(name, f)
+        perms["deny"].extend(missing)
+        write_json_atomic(f, s)
+    return len(missing)
+
+
+def bedrock_logging(region, aws_profile=None):
+    """('on'|'off'|'unknown', detail). Asks AWS whether model invocation logging is configured in this region."""
+    if not shutil.which("aws"):
+        return "unknown", "the AWS CLI isn't installed"
+    cmd = ["aws", "bedrock", "get-model-invocation-logging-configuration", "--region", region, "--output", "json"]
+    if aws_profile:
+        cmd += ["--profile", aws_profile]
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return "unknown", str(exc)[:100]
+    if r.returncode != 0:
+        lines = r.stderr.strip().splitlines()
+        return "unknown", (lines[-1] if lines else "the AWS call failed")[:140]
+    try:
+        cfg = json.loads(r.stdout or "{}").get("loggingConfig")
+    except ValueError:
+        return "unknown", "unreadable answer from AWS"
+    if not cfg:
+        return "off", ""
+    return "on", ", ".join(k.replace("Config", "") for k in ("s3Config", "cloudWatchConfig") if cfg.get(k))
+
+
+def explain_logging(state, detail, region):
+    if state == "off":
+        print(f"  \u26a0  Bedrock invocation logging is OFF in {region}. Nothing records which prompts and files were sent to the model,")
+        print("     so if something sensitive is exposed you can't tell what or when. CloudTrail logs the API calls but not their content.")
+        print("     Turn it on in the Bedrock console (Settings > Model invocation logging), sending to an encrypted, private S3 bucket or")
+        print("     CloudWatch log group. The logs contain full prompts and replies, so restrict who can read them.")
+    elif state == "on":
+        print(f"  \u2713  Bedrock invocation logging is on in {region} ({detail}). The logs hold full prompts and replies: keep that destination private and encrypted.")
+    else:
+        print(f"  ?  Couldn't check Bedrock invocation logging in {region}: {detail}.")
+        print("     Check it yourself: `aws bedrock get-model-invocation-logging-configuration --region " + region + "`")
+
+
+def profile_bedrock(name, d, settings):
+    """(region, aws_profile) when this profile talks to Bedrock, else None."""
+    reg = next((p for p in registry()["profiles"] if p["name"] == name), {})
+    env = settings.get("env") if isinstance(settings.get("env"), dict) else {}
+    if reg.get("auth") != "bedrock" and str(env.get("CLAUDE_CODE_USE_BEDROCK", "")).lower() not in ("1", "true"):
+        return None
+    region = reg.get("region") or env.get("AWS_REGION") or env.get("AWS_DEFAULT_REGION") or os.environ.get("AWS_REGION") or "us-east-1"
+    return region, reg.get("aws_profile") or env.get("AWS_PROFILE")
+
+
+def hook_on(settings):
+    ends = settings.get("hooks", {}).get("SessionEnd", []) if isinstance(settings.get("hooks"), dict) else []
+    return any(HOOK_CMD == h.get("command") for e in ends for h in e.get("hooks", []))
+
+
+def security_cmd(args):
+    """Audit every profile: secret-read rules, auto-redact hook, Bedrock invocation logging. --apply fixes the first two."""
+    apply = "--apply" in args
+    todo = 0
+    for n, d in profiles():
+        f = d / "settings.json"
+        try:
+            s = json.loads(f.read_text()) if f.is_file() else {}
+        except (OSError, ValueError):
+            print(f"{label(n)}: skipped, {short(f)} isn't valid JSON (fix it with /cs settings)\n")
+            continue
+        print(f"{label(n)}  ({short(str(d))})")
+        miss = deny_missing(s)
+        if miss and apply:
+            print(f"  \u2713  added {add_deny_rules(n, f)} secret-read rule(s) to permissions.deny")
+        elif miss:
+            todo += 1
+            print(f"  \u2717  Claude may read secrets: {len(miss)} of {len(DENY_RULES)} deny rules missing ({', '.join(miss[:3])}{', ...' if len(miss) > 3 else ''})")
+        else:
+            print("  \u2713  secret-read rules in place")
+        if hook_on(s):
+            print("  \u2713  auto-redact hook on (credentials are scrubbed from each transcript when a session ends)")
+        elif apply:
+            hooks_cmd(["install"])
+            print("  \u2713  auto-redact hook installed (all profiles)")
+        else:
+            todo += 1
+            print("  \u2717  auto-redact hook off: keys you paste into a chat stay in the transcript")
+        bed = profile_bedrock(n, d, s)
+        if bed:
+            explain_logging(*bedrock_logging(*bed), bed[0])
+        if s.get("cleanupPeriodDays") is None:
+            print("  \u00b7  transcripts are kept for the default period; set `cleanupPeriodDays` in /cs settings to keep less history on disk")
+        print()
+    if todo and not apply:
+        print(f"{todo} thing(s) to fix. Run `cs.py security --apply` to add the deny rules and the hook (settings are backed up first).")
+    print("Also run `/cs scan` to find credentials already sitting in old transcripts. Rotating a leaked key is the real fix.")
+    return 0
+
+
+def security_step(name, d, ask, bed):
+    """Onboarding: offer the guardrails for the profile that was just created."""
+    print("\nSecurity check")
+    f = d / "settings.json"
+    try:
+        s = json.loads(f.read_text()) if f.is_file() else {}
+    except (OSError, ValueError):
+        s = {}
+    if deny_missing(s):
+        print("  Claude can read any file you can, including .env files, private keys, ~/.aws and ~/.ssh.")
+        if ask("  Block those with deny rules in this profile (recommended) (y/n)", "y", ["y", "n", "Y", "N"]).lower() == "y":
+            print(f"  \u2713  added {add_deny_rules(name, f)} deny rule(s). (This stops Claude's Read tool; it is a guardrail, not a sandbox.)")
+    else:
+        print("  \u2713  secret-read rules already in place")
+    if not hook_on(s):
+        print("  Keys pasted into a chat are saved in the transcript on disk.")
+        if ask("  Scrub credentials from each session automatically when it ends (recommended) (y/n)", "y", ["y", "n", "Y", "N"]).lower() == "y":
+            hooks_cmd(["install"])
+    else:
+        print("  \u2713  auto-redact hook on")
+    if bed:
+        print()
+        explain_logging(*bedrock_logging(*bed), bed[0])
+
+
+def migrate_legacy():
+    """One-time move of the old scattered files into ~/.config/claude-sync. Never overwrites anything."""
+    moves = [(HOME / ".claude-sync" / "profiles.json", REGISTRY),
+             (HOME / ".claude-sync-backups", BACKUPS),
+             (HOME / ".claude-sync-archive", ARCHIVE),
+             (HOME / ".claude-sync-cache" / "usage.json", USAGE_CACHE)]
+    for old, new in moves:
+        if old.exists() and not new.exists():
+            new.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(old), str(new))
+    for rc in (".zshrc", ".bashrc"):  # old rc backups sat in the home folder
+        for old in HOME.glob(f"{rc}.bak-cs-2*"):
+            BACKUPS.mkdir(parents=True, exist_ok=True)
+            dest = BACKUPS / f"{rc}-{old.name.rsplit('-cs-', 1)[1]}"
+            if not dest.exists():
+                shutil.move(str(old), str(dest))
+    for d in (HOME / ".claude-sync", HOME / ".claude-sync-cache"):
+        try:
+            d.rmdir()  # only if now empty
+        except OSError:
+            pass
+
+
 def main(argv):
     cmd = argv[1] if len(argv) > 1 else "status"
     arg = argv[2] if len(argv) > 2 else None
     if cmd in ("help", "-h", "--help"):
         print(Path(__file__).with_name("HELP.md").read_text())
         return 0
+    try:
+        migrate_legacy()
+    except OSError as exc:  # never block a command because an old file couldn't move
+        print(f"claude-sync: couldn't move old files into {CONFIG} ({exc})", file=sys.stderr)
     if cmd == "resume":
         return resume(arg, argv[3] if len(argv) > 3 else None)
     if cmd == "profile":
@@ -1707,6 +1943,8 @@ def main(argv):
         return onboard()
     if cmd == "redact-hook":
         return redact_hook()
+    if cmd == "security":
+        return security_cmd(argv[2:])
     if cmd == "hooks":
         return hooks_cmd(argv[2:])
     if cmd == "scan":

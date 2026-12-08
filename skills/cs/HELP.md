@@ -33,7 +33,7 @@ Show this sheet with `/cs help` or `cs.py help`.
 | `/cs disable` | Unlinks the current folder. Each profile gets its own full copy again. |
 | `/cs resume <id> [profile]` | Prints the exact resume command instead of running it (the optional `csr` shortcut runs it). |
 
-Linking only covers the folder you're in, not its subfolders. Backups go to `~/.claude-sync-backups/` (the newest 5 per folder).
+Linking only covers the folder you're in, not its subfolders. Backups go to `~/.config/claude-sync/backups/` (the newest 5 per folder).
 
 ## Profiles (accounts)
 
@@ -59,6 +59,8 @@ For a Claude.ai login, run the new command once and type `/login`.
 | `/cs scan` | Lists chats containing key-shaped credentials. It shows only counts and line numbers. `--all` adds the noisy password/token matches. |
 | `/cs redact` | Dry run of removing those credentials from chats, prompt history and paste cache |
 | `/cs redact --apply` | Does it. **No backup, can't be undone.** Rotating the key is still the real fix. |
+| `/cs security` | Audits every profile: can Claude read `.env`, keys, `~/.aws`, `~/.ssh`? Is auto-redact on? Is Bedrock invocation logging on? Changes nothing. |
+| `/cs security --apply` | Adds the secret-read deny rules and turns on auto-redact (settings backed up first). It never turns Bedrock logging on for you; it tells you how. |
 | `/cs hooks status` | Shows whether auto-redact is on. It cleans each chat when the session ends. |
 | `/cs hooks install` / `remove` | Turns auto-redact on or off in every profile |
 
@@ -69,7 +71,7 @@ For a Claude.ai login, run the new command once and type `/login`.
 | `/cs browser` | Opens the overview page: sessions, key rack, memory, spend, profile differences |
 | `/cs settings` | Edits any two profiles' `settings.json` side by side in your browser (runs until you press Done) |
 | `/cs spend` | Estimated spend per week, per profile and per top folder. It uses Anthropic list prices; your Bedrock bill may differ. |
-| `/cs tidy` → `--apply` | Archives empty chats (only `/clear`, `/cd`, …) to `~/.claude-sync-archive/` |
+| `/cs tidy` → `--apply` | Archives empty chats (only `/clear`, `/cd`, …) to `~/.config/claude-sync/archive/` |
 | `/cs mirror` → `--apply` | Shares skills between profiles. It also lists plugin and MCP differences with the command to fix each. |
 
 Commands that end in `--apply` show a dry run first. Nothing changes until you add `--apply`.
@@ -82,10 +84,10 @@ Commands that end in `--apply` show a dry run first. Nothing changes until you a
 |---|---|
 | `~/.claude/projects/<folder>/` | The real, shared sessions and memory (cc owns them) |
 | `~/.claude-<name>/projects/<folder>` | A symlink to the folder above, for every other profile |
-| `~/.claude-sync/profiles.json` | The list of profiles |
+| `~/.config/claude-sync/profiles.json` | The list of profiles |
 | `~/.zshrc` (between `# >>> claude-sync profiles >>>` markers) | Generated launchers. Don't edit by hand; use `cs.py profile …`. |
-| `~/.claude-sync-backups/` | Backups of linked folders and settings |
-| `~/.claude-sync-archive/` | Chats archived by tidy. Move one back into its project folder to restore it. |
+| `~/.config/claude-sync/backups/` | Backups of linked folders and settings |
+| `~/.config/claude-sync/archive/` | Chats archived by tidy. Move one back into its project folder to restore it. |
 | The plugin folder | The source. Installed by `/plugin install`, or symlinked into `~/.claude/skills/cs`. |
 
 ## When something looks wrong
@@ -97,5 +99,5 @@ Commands that end in `--apply` show a dry run first. Nothing changes until you a
 | `csr` not found | It's an optional shell function you add yourself (see above) |
 | New profile can't sign in | `/cs profile check <name>` says which part is missing |
 | `damaged claude-sync block` | The markers in `~/.zshrc` were edited. Fix or delete the lines between them, then retry. |
-| Undo a link | `/cs disable`, or restore from `~/.claude-sync-backups/<folder>-<date>.tgz` |
+| Undo a link | `/cs disable`, or restore from `~/.config/claude-sync/backups/<folder>-<date>.tgz` |
 | Check the tool itself | `python3 skills/cs/test_cs.py` (uses a throwaway home folder) |
