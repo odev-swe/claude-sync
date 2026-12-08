@@ -11,11 +11,11 @@
     "bedrock"
   ],
   "author": {
-    "name": "odevswe",
-    "url": "https://github.com/TODO-github-username"
+    "name": "odev-swe",
+    "url": "https://github.com/odev-swe"
   },
-  "repository": "https://github.com/TODO-github-username/TODO-repo",
+  "repository": "https://github.com/odev-swe/claude-sync",
   "license": "MIT",
   "icon": "./.claude-plugin/icon.png",
-  "homepage": "https://github.com/TODO-github-username/TODO-repo"
+  "homepage": "https://github.com/odev-swe/claude-sync"
 }
