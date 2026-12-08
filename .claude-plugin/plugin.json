@@ -1,0 +1,21 @@
+{
+  "name": "profile-sync",
+  "version": "0.1.0",
+  "description": "Share one folder's sessions and memory between Claude Code profiles so any profile can resume another's chats (/cs).",
+  "keywords": [
+    "sessions",
+    "profiles",
+    "resume",
+    "memory",
+    "redact",
+    "bedrock"
+  ],
+  "author": {
+    "name": "odevswe",
+    "url": "https://github.com/TODO-github-username"
+  },
+  "repository": "https://github.com/TODO-github-username/TODO-repo",
+  "license": "MIT",
+  "icon": "./.claude-plugin/icon.png",
+  "homepage": "https://github.com/TODO-github-username/TODO-repo"
+}

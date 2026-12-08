@@ -8,27 +8,27 @@ disable-model-invocation: true
 Run the script with the user's subcommand (default `status`) and this session's **primary working directory** (from the environment info, not wherever the shell has `cd`'d since):
 
 ```
-python3 ~/.claude/skills/cs/cs.py <enable|disable|status|browser> "<primary working directory>"
+python3 ${CLAUDE_PLUGIN_ROOT}/skills/cs/cs.py <enable|disable|status|browser> "<primary working directory>"
 ```
 
 Some subcommands don't take a folder:
 
-- `/cs help`: show the user the cheat sheet. Run `python3 ~/.claude/skills/cs/cs.py help` and print its output as is, without summarising it.
+- `/cs help`: show the user the cheat sheet. Run `python3 ${CLAUDE_PLUGIN_ROOT}/skills/cs/cs.py help` and print its output as is, without summarising it.
 
-- `/cs enable --all`: `python3 ~/.claude/skills/cs/cs.py enable --all` links every split folder that has no memory conflict, and lists the ones that do. Offer to hand-merge those (see below), one folder at a time.
-- `/cs resume <id-prefix> [cc|enterprise]`: `python3 ~/.claude/skills/cs/cs.py resume <prefix> [profile]` prints the exact command to paste. Mention that `csr <prefix>` in the shell runs it directly.
-- `/cs scan [--all]`: `python3 ~/.claude/skills/cs/cs.py scan [--all]` lists transcripts containing key-shaped credentials (`--all` adds password/token-assignment-only matches), with counts and line numbers only. Never open those lines or repeat their contents. Tell the user which sessions are affected and that rotating the credential is the fix.
+- `/cs enable --all`: `python3 ${CLAUDE_PLUGIN_ROOT}/skills/cs/cs.py enable --all` links every split folder that has no memory conflict, and lists the ones that do. Offer to hand-merge those (see below), one folder at a time.
+- `/cs resume <id-prefix> [profile]`: `python3 ${CLAUDE_PLUGIN_ROOT}/skills/cs/cs.py resume <prefix> [profile]` prints the exact command to paste. If they have a `csr` shell function, it runs the same command.
+- `/cs scan [--all]`: `python3 ${CLAUDE_PLUGIN_ROOT}/skills/cs/cs.py scan [--all]` lists transcripts containing key-shaped credentials (`--all` adds password/token-assignment-only matches), with counts and line numbers only. Never open those lines or repeat their contents. Tell the user which sessions are affected and that rotating the credential is the fix.
 
-- `/cs spend`: `python3 ~/.claude/skills/cs/cs.py spend` prints estimated spend per week and per profile, plus the top folders this week. Say it's an estimate at Anthropic list prices; their Bedrock bill may differ.
+- `/cs spend`: `python3 ${CLAUDE_PLUGIN_ROOT}/skills/cs/cs.py spend` prints estimated spend per week and per profile, plus the top folders this week. Say it's an estimate at Anthropic list prices; their Bedrock bill may differ.
 - `/cs tidy`, `/cs mirror`, `/cs redact`: run without `--apply` first (a dry run) and show the plan.
   - `tidy` archives empty sessions to `~/.claude-sync-archive` (restorable).
   - `mirror` links one-sided skills into the other profile. It only lists plugin and MCP drift, with the command to fix each.
   - `redact` replaces key-shaped credentials in transcripts, prompt history and paste cache. It keeps **no backup** and can't be undone.
 
   Run `--apply` only after the user says yes to that specific plan. For `redact`, remind them that rotating the keys is the real fix.
-- `/cs settings`: start `python3 ~/.claude/skills/cs/cs.py settings` **in the background** (it's a local server that runs until the user presses Done, or 30 idle minutes) and give the user the URL it prints. It edits both profiles' `settings.json`, validating JSON and backing up the previous file to `~/.claude-sync-backups/`.
+- `/cs settings`: start `python3 ${CLAUDE_PLUGIN_ROOT}/skills/cs/cs.py settings` **in the background** (it's a local server that runs until the user presses Done, or 30 idle minutes) and give the user the URL it prints. It edits both profiles' `settings.json`, validating JSON and backing up the previous file to `~/.claude-sync-backups/`.
 
-- `/cs onboard`: set up a new profile (Claude.ai login, Anthropic API key, or another Bedrock account). The wizard is interactive, so tell the user to run it in their own terminal: `python3 ~/.claude/skills/cs/cs.py onboard`. If they'd rather do it here, ask the same questions with the question tool, then run `cs.py profile add <name> --auth subscription|api-key|bedrock [--region R] [--aws-profile P | --keychain SERVICE]`. **Never ask for an API key or token in chat.** It goes into Keychain through the hidden prompt of `security add-generic-password -U -s <service> -a "$USER" -w`, which the user runs in a terminal.
+- `/cs onboard`: set up a new profile (Claude.ai login, Anthropic API key, or another Bedrock account). The wizard is interactive, so tell the user to run it in their own terminal: `python3 ${CLAUDE_PLUGIN_ROOT}/skills/cs/cs.py onboard`. If they'd rather do it here, ask the same questions with the question tool, then run `cs.py profile add <name> --auth subscription|api-key|bedrock [--region R] [--aws-profile P | --keychain SERVICE]`. **Never ask for an API key or token in chat.** It goes into Keychain through the hidden prompt of `security add-generic-password -U -s <service> -a "$USER" -w`, which the user runs in a terminal.
 - `/cs hooks [install|remove|status]`: the SessionEnd hook in every profile redacts key-shaped credentials from each session as it ends. New profiles inherit it from cc's settings.
 - `/cs profile [list|check|remove <name>]`: list profiles, check that each one can launch (files, launcher, Keychain item, AWS login), or unregister one. Removing a profile leaves its files in place.
 

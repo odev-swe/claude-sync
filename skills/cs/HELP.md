@@ -1,12 +1,12 @@
 # claude-sync cheat sheet
 
-Share one folder's chats and memory across your Claude Code profiles (`cc`, `cc-enterprise`, …),
+Share one folder's chats and memory across your Claude Code profiles (for example `cc` and `cc-work`),
 so any profile can resume any session.
 
 Run a command in two ways:
 
 - **Inside Claude:** `/cs <command>`, for example `/cs status`.
-- **In a terminal:** `python3 ~/.claude/skills/cs/cs.py <command>`.
+- **In a terminal:** `python3 <plugin dir>/skills/cs/cs.py <command>`.
 
 Show this sheet with `/cs help` or `cs.py help`.
 
@@ -16,7 +16,7 @@ Show this sheet with `/cs help` or `cs.py help`.
 
 | I want to… | Do this |
 |---|---|
-| Resume a chat from any terminal | `csr 98ae` (the first 4+ characters of the session ID). It cds into the right folder and opens the right profile. |
+| Resume a chat from any terminal | `/cs resume 98ae` prints the exact command (the first 4+ characters of the session ID). Paste it. Optional shortcut, if you add `csr() { eval "$(python3 /path/to/cs.py resume "$@")"; }` to your shell rc, then `csr 98ae` runs it for you. |
 | Resume a chat in a specific profile | `csr 98ae enterprise` (or any profile name) |
 | Find a chat by what I typed | `/cs browser`, then type in the search box (`/` focuses it, Esc clears it) |
 | See where I am | The status line: `👤 cc · 🔗 linked` or `🏢 enterprise · ✂ split (4 sessions in cc)` |
@@ -31,7 +31,7 @@ Show this sheet with `/cs help` or `cs.py help`.
 | `/cs enable` | Links the current folder across every profile. It backs up first, then stops if memory files differ (Claude helps you merge them). |
 | `/cs enable --all` | Links every split folder that has no conflicts, and lists the ones that need a merge. |
 | `/cs disable` | Unlinks the current folder. Each profile gets its own full copy again. |
-| `/cs resume <id> [profile]` | Prints the exact resume command instead of running it (`csr` runs it). |
+| `/cs resume <id> [profile]` | Prints the exact resume command instead of running it (the optional `csr` shortcut runs it). |
 
 Linking only covers the folder you're in, not its subfolders. Backups go to `~/.claude-sync-backups/` (the newest 5 per folder).
 
@@ -86,7 +86,7 @@ Commands that end in `--apply` show a dry run first. Nothing changes until you a
 | `~/.zshrc` (between `# >>> claude-sync profiles >>>` markers) | Generated launchers. Don't edit by hand; use `cs.py profile …`. |
 | `~/.claude-sync-backups/` | Backups of linked folders and settings |
 | `~/.claude-sync-archive/` | Chats archived by tidy. Move one back into its project folder to restore it. |
-| `~/Documents/workspace/claude-sync` | The source (git). `~/.claude/skills/cs` is a symlink to it. |
+| The plugin folder | The source. Installed by `/plugin install`, or symlinked into `~/.claude/skills/cs`. |
 
 ## When something looks wrong
 
@@ -94,8 +94,8 @@ Commands that end in `--apply` show a dry run first. Nothing changes until you a
 |---|---|
 | `⚠ link broken` | A profile's folder symlink points somewhere else. Check `/cs status`, then fix or delete that symlink. |
 | `CONFLICTS` from enable | Memory files or chats differ between profiles. Ask Claude to merge them (`/cs enable` walks through it), then run it again. |
-| `csr` not found | Open a new terminal, or run `source ~/.zshrc` |
+| `csr` not found | It's an optional shell function you add yourself (see above) |
 | New profile can't sign in | `/cs profile check <name>` says which part is missing |
 | `damaged claude-sync block` | The markers in `~/.zshrc` were edited. Fix or delete the lines between them, then retry. |
 | Undo a link | `/cs disable`, or restore from `~/.claude-sync-backups/<folder>-<date>.tgz` |
-| Check the tool itself | `python3 ~/.claude/skills/cs/test_cs.py` (uses a throwaway home folder) |
+| Check the tool itself | `python3 skills/cs/test_cs.py` (uses a throwaway home folder) |

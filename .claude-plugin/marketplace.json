@@ -1,0 +1,14 @@
+{
+  "name": "profile-sync-marketplace",
+  "owner": {
+    "name": "TODO-your-name"
+  },
+  "plugins": [
+    {
+      "name": "profile-sync",
+      "source": "./",
+      "description": "Share one folder's sessions and memory between Claude Code profiles so any profile can resume another's chats (/cs)."
+    }
+  ],
+  "description": "Plugins for sharing Claude Code sessions across profiles"
+}

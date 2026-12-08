@@ -22,10 +22,32 @@ BACKUPS = HOME / ".claude-sync-backups"
 KEEP_BACKUPS = 5  # per folder
 REGISTRY = HOME / ".claude-sync" / "profiles.json"
 DEFAULT_PROFILES = [
-    {"name": "cc", "dir": "~/.claude", "auth": "bedrock", "launcher": "manual"},
-    {"name": "cc-enterprise", "dir": "~/.claude-enterprise", "auth": "bedrock", "launcher": "manual"},
+    {"name": "cc", "dir": "~/.claude", "auth": "subscription", "launcher": "manual"},
 ]
-ZSHRC = HOME / ".zshrc"
+MAC = sys.platform == "darwin"
+# Launchers go in ~/.zshrc, or ~/.bashrc for bash users on Linux (zsh functions and bash functions are the same here).
+ZSHRC = HOME / (".bashrc" if not MAC and os.environ.get("SHELL", "").endswith("bash") and not (HOME / ".zshrc").exists() else ".zshrc")
+
+
+def secret_get(svc):
+    """Shell snippet that prints a stored secret: macOS Keychain, else libsecret (secret-tool)."""
+    return f"security find-generic-password -s {svc} -w" if MAC else f"secret-tool lookup service {svc}"
+
+
+def secret_add_hint(svc):
+    """Command the user runs in their own terminal to store a secret (hidden prompt)."""
+    return (f'security add-generic-password -s {svc} -a "$USER" -w' if MAC
+            else f"secret-tool store --label={svc} service {svc}")
+
+
+def missing_hint(svc):
+    """secret_add_hint, escaped for use inside a double-quoted echo in a launcher."""
+    return secret_add_hint(svc).replace('"', '\\"')
+
+
+def open_url(target):
+    import webbrowser
+    webbrowser.open(target if "://" in str(target) else Path(target).resolve().as_uri())
 BLOCK_START, BLOCK_END = "# >>> claude-sync profiles >>>", "# <<< claude-sync profiles <<<"
 
 
@@ -738,7 +760,7 @@ def browser():
     out.write_text(scrub(page))
     out.chmod(0o600)
     if not os.environ.get("CS_NO_OPEN"):
-        subprocess.run(["open", str(out)], check=False)
+        open_url(out)
     print(f"opened {out}")
     return 0
 
@@ -1071,7 +1093,11 @@ def redact(apply=False):
     return 0
 
 
-HOOK_CMD = "python3 ~/.claude/skills/cs/cs.py redact-hook"
+HOOK_CMD = f"python3 {shlex.quote(str(Path(__file__).resolve()))} redact-hook"
+
+
+def is_our_hook(cmd):
+    return cmd.endswith("cs.py redact-hook") or cmd.endswith("cs.py' redact-hook")
 
 
 def redact_hook():
@@ -1115,24 +1141,26 @@ def hooks_cmd(args):
             print(f"{label(n):<12} skipped: {short(f)} isn't valid JSON (fix it with /cs settings)")
             continue
         ends = s.get("hooks", {}).get("SessionEnd", [])
-        has = any(h.get("command") == HOOK_CMD for e in ends for h in e.get("hooks", []))
-        change = (sub == "install" and not has) or (sub == "remove" and has)
+        ours = [h.get("command", "") for e in ends for h in e.get("hooks", []) if is_our_hook(h.get("command", ""))]
+        has = HOOK_CMD in ours
+        stale = [c for c in ours if c != HOOK_CMD]  # left by an older install or a moved plugin folder
+        change = (sub == "install" and (not has or stale)) or (sub == "remove" and ours)
         if change:
+            kept = [{**e, "hooks": [h for h in e.get("hooks", []) if not is_our_hook(h.get("command", ""))]} for e in ends]
+            kept = [e for e in kept if e["hooks"]]
             if sub == "install":
-                s.setdefault("hooks", {}).setdefault("SessionEnd", []).append(
-                    {"hooks": [{"type": "command", "command": HOOK_CMD, "timeout": 60}]})
+                kept.append({"hooks": [{"type": "command", "command": HOOK_CMD, "timeout": 60}]})
+            if kept:
+                s.setdefault("hooks", {})["SessionEnd"] = kept
             else:
-                kept = [e for e in ends if not any(h.get("command") == HOOK_CMD for h in e.get("hooks", []))]
-                if kept:
-                    s["hooks"]["SessionEnd"] = kept
-                else:
-                    s["hooks"].pop("SessionEnd")
-                    if not s["hooks"]:
-                        s.pop("hooks")
+                s.get("hooks", {}).pop("SessionEnd", None)
+                if not s.get("hooks"):
+                    s.pop("hooks", None)
             backup_settings(n, f)
             write_json_atomic(f, s)
-        on = has if not change else sub == "install"
-        print(f"{label(n):<12} auto-redact {'on' if on else 'off'}" + ("  (changed)" if change else ""))
+        on = (has or bool(stale)) if not change else sub == "install"
+        note = "  (changed)" if change else (f"  (STALE path: {stale[0]}; run `hooks install` to fix)" if stale and sub == "status" else "")
+        print(f"{label(n):<12} auto-redact {'on' if on else 'off'}{note}")
     return 0
 
 
@@ -1209,7 +1237,7 @@ def settings_server(open_browser=True, idle_minutes=30):
     url = f"{origin}/{token}"
     print(f"settings editor: {url}\n(stops when you press Done, or after {idle_minutes} idle minutes)", flush=True)
     if open_browser:
-        subprocess.run(["open", url], check=False)
+        open_url(url)
     srv.serve_forever()
     print("settings editor stopped", flush=True)
     return 0
@@ -1316,14 +1344,14 @@ def launcher(p):
         return f'{n}() {{\n  env {unset} CLAUDE_CONFIG_DIR="{d}" claude "$@"\n}}'
     if p["auth"] == "api-key":
         svc = p["keychain"]
-        return (f'{n}() {{\n  local key\n  key=$(security find-generic-password -s {svc} -w 2>/dev/null) || {{\n'
-                f'    echo "No \'{svc}\' in Keychain. Add it: security add-generic-password -s {svc} -a \\"$USER\\" -w" >&2\n    return 1\n  }}\n'
+        return (f'{n}() {{\n  local key\n  key=$({secret_get(svc)} 2>/dev/null) || {{\n'
+                f'    echo "No \'{svc}\' in the secret store. Add it: {missing_hint(svc)}" >&2\n    return 1\n  }}\n'
                 f'  env {unset} CLAUDE_CONFIG_DIR="{d}" ANTHROPIC_API_KEY="$key" claude "$@"\n}}')
     region = f'AWS_REGION="{p["region"]}"'
     if p.get("keychain"):
         svc = p["keychain"]
-        return (f'{n}() {{\n  local token\n  token=$(security find-generic-password -s {svc} -w 2>/dev/null) || {{\n'
-                f'    echo "No \'{svc}\' in Keychain. Add it: security add-generic-password -s {svc} -a \\"$USER\\" -w" >&2\n    return 1\n  }}\n'
+        return (f'{n}() {{\n  local token\n  token=$({secret_get(svc)} 2>/dev/null) || {{\n'
+                f'    echo "No \'{svc}\' in the secret store. Add it: {missing_hint(svc)}" >&2\n    return 1\n  }}\n'
                 f'  env {unset} -u AWS_PROFILE CLAUDE_CONFIG_DIR="{d}" CLAUDE_CODE_USE_BEDROCK=1 {region} AWS_BEARER_TOKEN_BEDROCK="$token" claude "$@"\n}}')
     return (f'{n}() {{\n  env {unset} -u AWS_BEARER_TOKEN_BEDROCK CLAUDE_CONFIG_DIR="{d}" CLAUDE_CODE_USE_BEDROCK=1 {region} '
             f'AWS_PROFILE="{p["aws_profile"]}" claude "$@"\n}}')
@@ -1474,7 +1502,7 @@ def profile_add(args, reg):
         print(f"  2. run `{a.name}`, then `/login` and pick your Claude.ai account")
     elif a.auth == "api-key" or p.get("keychain"):
         print(f"  2. store the {'API key' if a.auth == 'api-key' else 'Bedrock bearer token'} (it prompts; nothing lands in shell history):")
-        print(f"     security add-generic-password -s {p['keychain']} -a \"$USER\" -w")
+        print(f"     {secret_add_hint(p['keychain'])}")
         print(f"  3. run `{a.name}`")
     else:
         print(f"  2. make sure AWS profile `{a.aws_profile}` is logged in (aws sso login --profile {a.aws_profile}), then run `{a.name}`")
@@ -1515,8 +1543,9 @@ def profile_check(name=None):
         if p.get("launcher") == "generated":
             checks.append((f"launcher `{p['name']}` in ~/.zshrc", ZSHRC.is_file() and f"{p['name']}() {{" in ZSHRC.read_text()))
         if p.get("keychain"):
-            found = subprocess.run(["security", "find-generic-password", "-s", p["keychain"]], capture_output=True).returncode == 0
-            checks.append((f"Keychain item {p['keychain']}", found))
+            cmd = secret_get(p["keychain"]).split()
+            found = bool(shutil.which(cmd[0])) and subprocess.run(cmd, capture_output=True).returncode == 0
+            checks.append((f"{'Keychain' if MAC else 'Keyring'} item {p['keychain']}", found))
         if p.get("aws_profile"):
             checks.append((f"AWS profile {p['aws_profile']} in ~/.aws/config", p["aws_profile"] in aws_profiles()))
             if shutil.which("aws"):
@@ -1533,7 +1562,7 @@ def profile_check(name=None):
 
 
 def onboard(answers=None):
-    """Interactive set-up for a new profile. Run it in a terminal: python3 ~/.claude/skills/cs/cs.py onboard"""
+    """Interactive set-up for a new profile. Run it in a terminal: python3 <path to cs.py> onboard"""
     feed = iter(answers) if answers is not None else None
 
     def ask(q, default=None, choices=None):
@@ -1615,11 +1644,14 @@ def onboard(answers=None):
     svc = preview.get("keychain")
     if svc:
         what = "API key" if auth == "api-key" else "Bedrock API key"
-        if ask(f"\nStore the {what} in Keychain now? It prompts twice, input hidden (y/n)", "y", ["y", "n", "Y", "N"]).lower() == "y":
+        if ask(f"\nStore the {what} in {"Keychain" if MAC else "the system keyring"} now? It prompts twice, input hidden (y/n)", "y", ["y", "n", "Y", "N"]).lower() == "y":
             if feed is not None:
                 print("  (skipped in this run)")
+            elif not MAC and not shutil.which("secret-tool"):
+                print("  `secret-tool` (libsecret-tools) isn't installed; install it, then run the command above")
             else:
-                r = subprocess.run(["security", "add-generic-password", "-U", "-s", svc, "-a", os.environ.get("USER", "claude"), "-w"])
+                r = subprocess.run(["security", "add-generic-password", "-U", "-s", svc, "-a", os.environ.get("USER", "claude"), "-w"] if MAC
+                                   else ["secret-tool", "store", f"--label={svc}", "service", svc])
                 print("  stored" if r.returncode == 0 else "  not stored; run the command above later")
     print("\nChecking the new profile:")
     profile_check(name)

@@ -15,6 +15,11 @@ with tempfile.TemporaryDirectory() as h:
     folder = home / "work" / "repo.x"
     folder.mkdir(parents=True)
     k = re.sub(r"[^a-zA-Z0-9]", "-", str(folder))
+    # the default registry is a single profile; this suite also exercises a second one
+    (home / ".claude-sync").mkdir()
+    (home / ".claude-sync/profiles.json").write_text(json.dumps({"profiles": [
+        {"name": "cc", "dir": "~/.claude", "auth": "bedrock", "launcher": "manual"},
+        {"name": "cc-enterprise", "dir": "~/.claude-enterprise", "auth": "bedrock", "launcher": "manual"}]}))
     o, e = home / ".claude/projects" / k, home / ".claude-enterprise/projects" / k
     for b, sid in ((o, "a"), (e, "b")):
         (b / "memory").mkdir(parents=True)
@@ -158,6 +163,16 @@ with tempfile.TemporaryDirectory() as h:
     assert "(changed)" not in run(home, "hooks", "install").stdout
     hooks = json.loads((home / ".claude/settings.json").read_text())["hooks"]["SessionEnd"]
     assert sum(h["command"] == cs.HOOK_CMD for e in hooks for h in e["hooks"]) == 1
+    # a hook left by an older install / moved folder is reported as stale and replaced, never duplicated
+    sj = home / ".claude/settings.json"
+    d = json.loads(sj.read_text())
+    d["hooks"]["SessionEnd"][0]["hooks"][0]["command"] = "python3 ~/.claude/skills/cs/cs.py redact-hook"
+    sj.write_text(json.dumps(d))
+    assert "STALE" in run(home, "hooks", "status").stdout
+    assert "(changed)" in run(home, "hooks", "install").stdout
+    hooks = json.loads(sj.read_text())["hooks"]["SessionEnd"]
+    assert [h["command"] for e in hooks for h in e["hooks"]] == [cs.HOOK_CMD]
+    assert "STALE" not in run(home, "hooks", "status").stdout
     run(home, "hooks", "remove")
     assert "SessionEnd" not in json.loads((home / ".claude/settings.json").read_text()).get("hooks", {})
 
@@ -198,7 +213,7 @@ with tempfile.TemporaryDirectory() as h:
     assert run(home, "profile", "add", "cc-bad", "--auth", "bedrock").returncode == 1          # no region
     assert run(home, "profile", "add", "cc-max", "--auth", "subscription").returncode == 1     # exists
     rc = (home / ".zshrc").read_text()
-    assert "cc-max() {" in rc and "-u ANTHROPIC_API_KEY" in rc and "security find-generic-password -s claude-sync-cc-api" in rc
+    assert "cc-max() {" in rc and "-u ANTHROPIC_API_KEY" in rc and "claude-sync-cc-api" in rc and ("security find-generic-password" in rc or "secret-tool lookup" in rc)
     assert 'AWS_PROFILE="p2"' in rc and 'AWS_REGION="eu-west-1"' in rc and "sk-" not in rc
     assert subprocess.run(["zsh", "-n", str(home / ".zshrc")]).returncode == 0
     # a folder with sessions in three profiles links everywhere in one go
@@ -231,7 +246,7 @@ with tempfile.TemporaryDirectory() as h:
     r = wizard(["1", "", "y"])                       # Claude.ai login, default name (cc-max is taken -> cc-max2)
     assert r.returncode == 0 and "added cc-max2" in r.stdout and "cc-max2() {" in r.stdout, r.stdout[-800:]
     r = wizard(["2", "cc-console", "y", "n"])         # API key, own name, skip storing the key
-    assert r.returncode == 0 and "Keychain item claude-sync-cc-console" in r.stdout, r.stdout[-800:]
+    assert r.returncode == 0 and "item claude-sync-cc-console" in r.stdout, r.stdout[-800:]
     assert "nothing changed" in wizard(["1", "cc-nope", "n"]).stdout and not (home / ".claude-nope").exists()
     assert subprocess.run(["zsh", "-n", str(home / ".zshrc")]).returncode == 0
     assert "✓ config folder" in run(home, "profile", "check", "cc-max2").stdout

@@ -6,3 +6,8 @@
 .claude/settings.local.json
 __pycache__/
 *.pyc
+# Internal design notes, not part of the plugin
+.impeccable/
+PRODUCT.md
+DESIGN.md
+GLOSSARY.md
